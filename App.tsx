@@ -25,6 +25,7 @@ import type {
   RecurringExpense,
   Settings as SettingsType,
   Transaction,
+  TransactionType,
 } from "./domain_types";
 
 const RECURRING_TABLE = TABLES.recurring;
@@ -42,6 +43,91 @@ const defaultSettings: SettingsType = {
   cdiAnnualPct: 0.15,
   currency: "BRL",
 };
+
+const TYPE_MARKER = "[[tipoLancamento:";
+
+function typeToDatabase(type: TransactionType): string {
+  switch (type) {
+    case "Entrada":
+      return "income";
+
+    case "Saída":
+    case "Investimento":
+      return "expense";
+
+    case "Transferência":
+    case "Pagamento de cartão":
+      return "transfer";
+
+    default:
+      throw new Error("Tipo de lançamento inválido.");
+  }
+}
+
+function typeFromDatabase(type: string): TransactionType {
+  switch (type) {
+    case "income":
+      return "Entrada";
+
+    case "expense":
+      return "Saída";
+
+    case "transfer":
+      return "Transferência";
+
+    case "Entrada":
+    case "Saída":
+    case "Investimento":
+    case "Transferência":
+    case "Pagamento de cartão":
+      return type;
+
+    default:
+      return "Saída";
+  }
+}
+
+function notesToDatabase(
+  notes: string | undefined,
+  type: TransactionType
+): string {
+  const cleanNotes = (notes || "").replace(
+    /\[\[tipoLancamento:(Investimento|Pagamento de cartão)\]\]\s*/g,
+    ""
+  ).trim();
+
+  if (
+    type === "Investimento" ||
+    type === "Pagamento de cartão"
+  ) {
+    return `${TYPE_MARKER}${type}]]${cleanNotes ? ` ${cleanNotes}` : ""}`;
+  }
+
+  return cleanNotes;
+}
+
+function transactionTypeFromRow(row: any): TransactionType {
+  const notes = String(row.notes || "");
+
+  const marker = notes.match(
+    /\[\[tipoLancamento:(Investimento|Pagamento de cartão)\]\]/
+  );
+
+  if (marker) {
+    return marker[1] as TransactionType;
+  }
+
+  return typeFromDatabase(String(row.type || ""));
+}
+
+function notesFromDatabase(notes: string | undefined): string {
+  return String(notes || "")
+    .replace(
+      /\[\[tipoLancamento:(Investimento|Pagamento de cartão)\]\]\s*/g,
+      ""
+    )
+    .trim();
+}
 
 function frequencyFromDatabase(
   value: string
@@ -75,35 +161,7 @@ function recurringFromDatabase(row: any): RecurringExpense {
     active: Boolean(row.active),
   };
 }
-import type { TransactionType } from "./domain_types";
 
-function typeToDatabase(type: TransactionType): string {
-  switch (type) {
-    case "Entrada":
-      return "income";
-    case "Saída":
-    case "Investimento":
-      return "expense";
-    case "Transferência":
-    case "Pagamento de cartão":
-      return "transfer";
-    default:
-      throw new Error("Tipo de lançamento inválido.");
-  }
-}
-
-function typeFromDatabase(type: string): TransactionType {
-  switch (type) {
-    case "income":
-      return "Entrada";
-    case "expense":
-      return "Saída";
-    case "transfer":
-      return "Transferência";
-    default:
-      return type as TransactionType;
-  }
-}
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ready, setReady] = useState(false);
@@ -125,7 +183,7 @@ export default function App() {
       r,
       s,
     ] = await Promise.all([
-      listRowsByUser<Transaction>(TABLES.transactions, u.$id),
+      listRowsByUser<any>(TABLES.transactions, u.$id),
       listRowsByUser<Card>(TABLES.cards, u.$id),
       listRowsByUser<Investment>(TABLES.investments, u.$id),
       listRowsByUser<Goal>(TABLES.goals, u.$id),
@@ -137,12 +195,12 @@ export default function App() {
       id: row.$id,
       description: row.description,
       amount: Number(row.amount || 0),
-      type: row.type,
+      type: transactionTypeFromRow(row),
       category: row.category || "",
       date: row.date ? String(row.date).slice(0, 10) : "",
       paymentMethod: row.account || "Pix",
       accountId: row.account || undefined,
-      notes: row.notes || "",
+      notes: notesFromDatabase(row.notes),
       currentInstallment: Number(row.installment || 1),
       totalInstallments: Number(row.totalInstallments || 1),
       cardId: row.cardId || undefined,
@@ -219,17 +277,19 @@ export default function App() {
   }, []);
 
   async function addTx(t: Transaction) {
+    const savedNotes = notesToDatabase(t.notes, t.type);
+
     const r = await createUserRow(
       TABLES.transactions,
       user.$id,
       {
         description: t.description,
         amount: Number(t.amount),
-        type: t.type,
+        type: typeToDatabase(t.type),
         category: t.category,
         date: new Date(t.date).toISOString(),
         account: t.paymentMethod || "Pix",
-        notes: t.notes || "",
+        notes: savedNotes,
         installment: Number(t.currentInstallment || 1),
         totalInstallments: Number(t.totalInstallments || 1),
         installmentId: "",
