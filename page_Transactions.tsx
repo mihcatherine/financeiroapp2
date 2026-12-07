@@ -1,25 +1,443 @@
-import { useState } from "react";
-import type { Card, Transaction, TransactionType, PaymentMethod } from "./domain_types";
+import { useState, type FormEvent } from "react";
+import type {
+  Card,
+  Transaction,
+  TransactionType,
+} from "./domain_types";
 import { brl } from "./lib_format";
 
-const categories=["Moradia","Alimentação","Transporte","Saúde","Educação","Lazer","Compras","Assinaturas","Contas","Viagem","Impostos","Doações","Cuidados pessoais","Investimentos"];
-const methods:PaymentMethod[]=["Cartão de crédito","Débito","Pix","Boleto","Dinheiro","Transferência"];
+type Props = {
+  transactions: Transaction[];
+  cards: Card[];
+  onAdd: (transaction: Transaction) => Promise<void>;
+  onUpdate: (id: string, transaction: Transaction) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+};
 
-export default function Transactions({transactions,cards,onAdd,onDelete}:{transactions:Transaction[];cards:Card[];onAdd:(t:Transaction)=>Promise<void>;onDelete:(id:string)=>Promise<void>}) {
-  const [open,setOpen]=useState(false); const [form,setForm]=useState<Partial<Transaction>>({date:new Date().toISOString().slice(0,10),type:"Saída",paymentMethod:"Pix",category:"Alimentação"});
-  const set=(k:keyof Transaction,v:any)=>setForm(x=>({...x,[k]:v}));
-  async function save(e:React.FormEvent){e.preventDefault();await onAdd({date:form.date!,description:form.description||"lançamento",category:form.category!,subcategory:form.subcategory,amount:Number(form.amount||0),paymentMethod:form.paymentMethod!,cardId:form.cardId,type:form.type as TransactionType,totalInstallments:Number(form.totalInstallments||1),firstInstallmentDate:form.firstInstallmentDate||form.date});setOpen(false);setForm({date:new Date().toISOString().slice(0,10),type:"Saída",paymentMethod:"Pix",category:"Alimentação"});}
-  return <div><header className="page-head"><div><h1>lançamentos</h1><p>registre qualquer movimentação em poucos segundos.</p></div><button className="primary" onClick={()=>setOpen(true)}>+ novo lançamento</button></header>
-    <section className="panel table-panel"><table><thead><tr><th>data</th><th>descrição</th><th>categoria</th><th>forma</th><th>tipo</th><th>valor</th><th></th></tr></thead><tbody>{transactions.slice().reverse().map(t=><tr key={t.id}><td>{new Date(t.date+"T12:00:00").toLocaleDateString("pt-BR")}</td><td>{t.description}</td><td>{t.category}</td><td>{t.paymentMethod}</td><td>{t.type}</td><td>{brl(t.amount)}</td><td><button className="link danger" onClick={()=>t.id&&onDelete(t.id)}>excluir</button></td></tr>)}</tbody></table>{transactions.length===0&&<div className="empty">nenhum lançamento cadastrado.</div>}</section>
-    {open&&<div className="modal-backdrop"><div className="modal"><div className="modal-head"><h2>novo lançamento</h2><button onClick={()=>setOpen(false)}>×</button></div><form className="form-grid" onSubmit={save}>
-      <label>valor<input type="number" step="0.01" min="0" value={form.amount??""} onChange={e=>set("amount",e.target.value)} required/></label>
-      <label>data<input type="date" value={form.date} onChange={e=>set("date",e.target.value)} required/></label>
-      <label className="span2">descrição<input value={form.description??""} onChange={e=>set("description",e.target.value)} placeholder="ex.: mercado"/></label>
-      <label>categoria<select value={form.category} onChange={e=>set("category",e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
-      <label>forma de pagamento<select value={form.paymentMethod} onChange={e=>set("paymentMethod",e.target.value)}>{methods.map(c=><option key={c}>{c}</option>)}</select></label>
-      <label>tipo<select value={form.type} onChange={e=>set("type",e.target.value)}><option>Saída</option><option>Entrada</option><option>Investimento</option><option>Transferência</option><option>Pagamento de cartão</option></select></label>
-      {form.paymentMethod==="Cartão de crédito"&&<label>cartão<select value={form.cardId??""} onChange={e=>set("cardId",e.target.value)}>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
-      {form.type==="Saída"&&form.paymentMethod==="Cartão de crédito"&&<><label>nº parcelas<input type="number" min="1" value={form.totalInstallments??1} onChange={e=>set("totalInstallments",e.target.value)}/></label><label>1ª parcela<input type="date" value={form.firstInstallmentDate??form.date} onChange={e=>set("firstInstallmentDate",e.target.value)}/></label></>}
-      <div className="modal-actions span2"><button type="button" className="secondary" onClick={()=>setOpen(false)}>cancelar</button><button className="primary">salvar</button></div>
-    </form></div></div>}</div>
+function emptyForm(): Partial<Transaction> {
+  return {
+    description: "",
+    amount: 0,
+    type: "Saída",
+    category: "",
+    date: new Date().toISOString().slice(0, 10),
+    paymentMethod: "Pix",
+    cardId: undefined,
+    currentInstallment: 1,
+    totalInstallments: 1,
+    notes: "",
+  };
+}
+
+export default function Transactions({
+  transactions,
+  cards,
+  onAdd,
+  onUpdate,
+  onDelete,
+}: Props) {
+  const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<Partial<Transaction>>(
+    emptyForm()
+  );
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  function startAdd() {
+    setEditingId(null);
+    setForm(emptyForm());
+    setError("");
+    setOpen(true);
+  }
+
+  function startEdit(transaction: Transaction) {
+    setEditingId(transaction.id || null);
+    setForm({ ...transaction });
+    setError("");
+    setOpen(true);
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+
+    if (!form.description?.trim()) {
+      setError("Informe a descrição do lançamento.");
+      return;
+    }
+
+    if (Number(form.amount) <= 0) {
+      setError("Informe um valor maior que zero.");
+      return;
+    }
+
+    if (!form.date) {
+      setError("Informe a data do lançamento.");
+      return;
+    }
+
+    if (
+      form.paymentMethod === "Cartão de crédito" &&
+      !form.cardId
+    ) {
+      setError("Selecione o cartão utilizado.");
+      return;
+    }
+
+    const transaction: Transaction = {
+      id: editingId || undefined,
+      description: form.description.trim(),
+      amount: Number(form.amount),
+      type: (form.type || "Saída") as TransactionType,
+      category: form.category || "",
+      date: form.date,
+      paymentMethod: form.paymentMethod || "Pix",
+      cardId: form.cardId,
+      currentInstallment: Number(form.currentInstallment || 1),
+      totalInstallments: Number(form.totalInstallments || 1),
+      notes: form.notes || "",
+    };
+
+    setSaving(true);
+
+    try {
+      if (editingId) {
+        await onUpdate(editingId, transaction);
+      } else {
+        await onAdd(transaction);
+      }
+
+      setOpen(false);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível salvar o lançamento."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(transaction: Transaction) {
+    if (!transaction.id) return;
+
+    const confirmed = window.confirm(
+      `Deseja excluir o lançamento "${transaction.description}"?`
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+
+    try {
+      await onDelete(transaction.id);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível excluir o lançamento."
+      );
+    }
+  }
+
+  const orderedTransactions = [...transactions].sort(
+    (a, b) =>
+      new Date(b.date).getTime() - new Date(a.date).getTime()
+  );
+
+  return (
+    <div>
+      <header className="page-head">
+        <div>
+          <h1>lançamentos</h1>
+          <p>gerencie suas entradas, saídas e movimentações.</p>
+        </div>
+
+        <button className="primary" onClick={startAdd}>
+          + novo lançamento
+        </button>
+      </header>
+
+      {error && !open && (
+        <p role="alert" className="error-message">
+          {error}
+        </p>
+      )}
+
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>descrição</th>
+              <th>categoria</th>
+              <th>data</th>
+              <th>tipo</th>
+              <th>valor</th>
+              <th>ações</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {orderedTransactions.map((transaction) => (
+              <tr key={transaction.id}>
+                <td>{transaction.description}</td>
+
+                <td>{transaction.category || "—"}</td>
+
+                <td>
+                  {transaction.date
+                    ? new Date(
+                        `${transaction.date.slice(0, 10)}T12:00:00`
+                      ).toLocaleDateString("pt-BR")
+                    : "—"}
+                </td>
+
+                <td>{transaction.type}</td>
+
+                <td>{brl(Number(transaction.amount || 0))}</td>
+
+                <td>
+                  <div className="modal-actions">
+                    <button
+                      className="secondary"
+                      onClick={() => startEdit(transaction)}
+                    >
+                      editar
+                    </button>
+
+                    <button
+                      className="secondary"
+                      onClick={() => remove(transaction)}
+                    >
+                      excluir
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {transactions.length === 0 && (
+        <p>Nenhum lançamento cadastrado.</p>
+      )}
+
+      {open && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <div className="modal-head">
+              <h2>
+                {editingId
+                  ? "editar lançamento"
+                  : "novo lançamento"}
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                disabled={saving}
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={save} className="form-grid">
+              <label className="span2">
+                descrição
+                <input
+                  required
+                  value={form.description ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      description: e.target.value,
+                    })
+                  }
+                  placeholder="Ex.: Compra no mercado"
+                />
+              </label>
+
+              <label>
+                valor
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={form.amount ?? 0}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      amount: Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                data
+                <input
+                  type="date"
+                  required
+                  value={form.date ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      date: e.target.value,
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                tipo de lançamento
+                <select
+                  value={form.type ?? "Saída"}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      type: e.target.value as TransactionType,
+                    })
+                  }
+                >
+                  <option value="Entrada">Entrada</option>
+                  <option value="Saída">Saída</option>
+                  <option value="Investimento">Investimento</option>
+                  <option value="Transferência">Transferência</option>
+                  <option value="Pagamento de cartão">
+                    Pagamento de cartão
+                  </option>
+                </select>
+              </label>
+
+              <label>
+                categoria
+                <input
+                  value={form.category ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      category: e.target.value,
+                    })
+                  }
+                  placeholder="Ex.: Alimentação"
+                />
+              </label>
+
+              <label>
+                forma de pagamento
+                <select
+                  value={form.paymentMethod ?? "Pix"}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      paymentMethod: e.target.value as Transaction["paymentMethod"],
+                      cardId:
+                        e.target.value === "Cartão de crédito"
+                          ? form.cardId
+                          : undefined,
+                    })
+                  }
+                >
+                  <option value="Cartão de crédito">
+                    Cartão de crédito
+                  </option>
+                  <option value="Débito">Débito</option>
+                  <option value="Pix">Pix</option>
+                  <option value="Boleto">Boleto</option>
+                  <option value="Dinheiro">Dinheiro</option>
+                  <option value="Transferência">
+                    Transferência
+                  </option>
+                </select>
+              </label>
+
+              {form.paymentMethod === "Cartão de crédito" && (
+                <label>
+                  cartão utilizado
+                  <select
+                    required
+                    value={form.cardId ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        cardId: e.target.value || undefined,
+                      })
+                    }
+                  >
+                    <option value="">Selecione um cartão</option>
+
+                    {cards.map((card) => (
+                      <option
+                        key={card.id}
+                        value={card.id}
+                      >
+                        {card.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label>
+                número de parcelas
+                <input
+                  type="number"
+                  min="1"
+                  value={form.totalInstallments ?? 1}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      totalInstallments: Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+
+              <label className="span2">
+                observações
+                <textarea
+                  value={form.notes ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      notes: e.target.value,
+                    })
+                  }
+                  placeholder="Observações opcionais"
+                />
+              </label>
+
+              {error && (
+                <p className="span2" role="alert">
+                  {error}
+                </p>
+              )}
+
+              <div className="modal-actions span2">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setOpen(false)}
+                  disabled={saving}
+                >
+                  cancelar
+                </button>
+
+                <button
+                  className="primary"
+                  disabled={saving}
+                >
+                  {saving ? "salvando..." : "salvar lançamento"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
