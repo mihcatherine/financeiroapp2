@@ -75,7 +75,35 @@ function recurringFromDatabase(row: any): RecurringExpense {
     active: Boolean(row.active),
   };
 }
+import type { TransactionType } from "./domain_types";
 
+function typeToDatabase(type: TransactionType): string {
+  switch (type) {
+    case "Entrada":
+      return "income";
+    case "Saída":
+    case "Investimento":
+      return "expense";
+    case "Transferência":
+    case "Pagamento de cartão":
+      return "transfer";
+    default:
+      throw new Error("Tipo de lançamento inválido.");
+  }
+}
+
+function typeFromDatabase(type: string): TransactionType {
+  switch (type) {
+    case "income":
+      return "Entrada";
+    case "expense":
+      return "Saída";
+    case "transfer":
+      return "Transferência";
+    default:
+      return type as TransactionType;
+  }
+}
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ready, setReady] = useState(false);
