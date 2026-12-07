@@ -12,5 +12,5 @@ export default defineConfig({
     },
   }],
   publicDir: false,
-  base: "/financialplanning/",
+  base: "/financeiroapp/",
 });
