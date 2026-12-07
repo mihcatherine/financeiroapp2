@@ -10,7 +10,7 @@ export const client = new Client()
 export const account = new Account(client);
 export const tables = new TablesDB(client);
 
-export const DB_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "6b01e350001ca47807e5";
+export const DB_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID || "6b11955c003c464992ec";
 
 export const TABLES = {
   settings: import.meta.env.VITE_APPWRITE_TABLE_SETTINGS || "settings",
