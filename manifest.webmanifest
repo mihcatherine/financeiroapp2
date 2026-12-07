@@ -1,0 +1,14 @@
+{
+  "id": "/financialplanning/",
+  "name": "Organização Financeira",
+  "short_name": "Organização",
+  "description": "Seu dinheiro, organizado em um só lugar.",
+  "start_url": "/financialplanning/",
+  "scope": "/financialplanning/",
+  "display": "standalone",
+  "background_color": "#f6f5ef",
+  "theme_color": "#183b2a",
+  "icons": [
+    { "src": "/financialplanning/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

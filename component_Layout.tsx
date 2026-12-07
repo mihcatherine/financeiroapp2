@@ -1,0 +1,25 @@
+import { ReactNode } from "react";
+import { BarChart3, CreditCard, Goal, Home, LogOut, PiggyBank, Receipt, Settings, Wallet } from "lucide-react";
+
+const nav = [
+  ["dashboard", "Dashboard", Home],
+  ["transactions", "Lançamentos", Receipt],
+  ["cards", "Cartões", CreditCard],
+  ["investments", "Investimentos", PiggyBank],
+  ["goals", "Metas", Goal],
+  ["recurring", "Despesas fixas", Wallet],
+  ["settings", "Configurações", Settings],
+] as const;
+
+export default function Layout({ page, setPage, onLogout, children }: {
+  page: string; setPage: (p:string)=>void; onLogout: ()=>void; children: ReactNode;
+}) {
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark">O</div><div><b>organização</b><span>financeira</span></div></div>
+      <nav>{nav.map(([id,label,Icon]) => <button className={page===id?"nav-item active":"nav-item"} key={id} onClick={()=>setPage(id)}><Icon size={19}/>{label}</button>)}</nav>
+      <button className="nav-item logout" onClick={onLogout}><LogOut size={19}/>sair</button>
+    </aside>
+    <main className="main">{children}</main>
+  </div>;
+}
