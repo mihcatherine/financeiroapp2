@@ -337,6 +337,68 @@ export default function App() {
     }]);
   }
 
+  async function updateCard(id: string, c: Card) {
+    if (!id) throw new Error("Identificador do cartão não encontrado.");
+
+    const payload = {
+      name: c.name.trim(),
+      limit: Number(c.limit),
+      closingDay: Number(c.closingDay),
+      dueDay: Number(c.dueDay),
+    };
+
+    await updateRow(TABLES.cards, id, payload);
+
+    setCards(current =>
+      current.map(card =>
+        card.id === id ? { ...card, ...payload } : card
+      )
+    );
+  }
+
+  async function deleteCard(id: string) {
+    if (!id) throw new Error("Identificador do cartão não encontrado.");
+
+    if (transactions.some(tx => tx.cardId === id)) {
+      throw new Error(
+        "Este cartão possui lançamentos vinculados. Remova ou altere esses lançamentos antes de excluir o cartão."
+      );
+    }
+
+    await deleteRow(TABLES.cards, id);
+
+    setCards(current =>
+      current.filter(card => card.id !== id)
+    );
+  }
+
+  async function updateTx(id: string, t: Transaction) {
+    if (!id) throw new Error("Identificador do lançamento não encontrado.");
+
+    const payload = {
+      description: t.description,
+      amount: Number(t.amount),
+      type: typeToDatabase(t.type),
+      category: t.category,
+      date: new Date(t.date).toISOString(),
+      account: t.paymentMethod || "Pix",
+      notes: notesToDatabase(t.notes, t.type),
+      installment: Number(t.currentInstallment || 1),
+      totalInstallments: Number(t.totalInstallments || 1),
+      cardId: t.cardId || "",
+    };
+
+    await updateRow(TABLES.transactions, id, payload);
+
+    setTransactions(current =>
+      current.map(tx =>
+        tx.id === id
+          ? { ...t, id, amount: Number(t.amount) }
+          : tx
+      )
+    );
+  }
+
   async function addInv(i: Investment) {
     const r = await createUserRow(
       TABLES.investments,
@@ -366,6 +428,38 @@ export default function App() {
       termMonths: Number(i.termMonths || 0),
       objective: i.objective,
     }]);
+  }
+
+  async function updateInvestment(id: string, i: Investment) {
+    if (!id) throw new Error("Identificador do investimento não encontrado.");
+
+    const payload = {
+      name: i.name.trim(),
+      type: i.type,
+      initialAmount: Number(i.initialAmount || 0),
+      monthlyContribution: Number(i.monthlyContribution || 0),
+      annualRate: Number(i.annualRatePct || 0),
+      percentageCdi: Number(i.cdiPct || 0),
+      projectionMonths: Number(i.termMonths || 0),
+    };
+
+    await updateRow(TABLES.investments, id, payload);
+
+    setInvestments(current =>
+      current.map(item =>
+        item.id === id ? { ...i, id } : item
+      )
+    );
+  }
+
+  async function deleteInvestment(id: string) {
+    if (!id) throw new Error("Identificador do investimento não encontrado.");
+
+    await deleteRow(TABLES.investments, id);
+
+    setInvestments(current =>
+      current.filter(item => item.id !== id)
+    );
   }
 
   async function addGoal(g: Goal) {
@@ -476,6 +570,38 @@ export default function App() {
     ]);
   }
 
+  async function updateRecurring(id: string, item: RecurringExpense) {
+    if (!id) throw new Error("Identificador da despesa não encontrado.");
+
+    const payload = {
+      description: item.name.trim(),
+      amount: Number(item.amount),
+      category: item.category,
+      account: item.account.trim(),
+      frequency: frequencyToDatabase(item.frequency),
+      nextDate: item.nextDate,
+      active: item.active,
+    };
+
+    await updateRow(RECURRING_TABLE, id, payload);
+
+    setRecurring(current =>
+      current.map(row =>
+        row.id === id ? { ...item, id } : row
+      )
+    );
+  }
+
+  async function deleteRecurring(id: string) {
+    if (!id) throw new Error("Identificador da despesa não encontrado.");
+
+    await deleteRow(RECURRING_TABLE, id);
+
+    setRecurring(current =>
+      current.filter(row => row.id !== id)
+    );
+  }
+
   async function saveSettings(s: SettingsType) {
     const payload = {
       salaryGross: Number(s.salaryGross) || 0,
@@ -556,6 +682,7 @@ export default function App() {
         transactions={transactions}
         cards={cards}
         onAdd={addTx}
+        onUpdate={updateTx}
         onDelete={deleteTx}
       />
     );
@@ -567,6 +694,8 @@ export default function App() {
         cards={cards}
         transactions={transactions}
         onAdd={addCard}
+        onUpdate={updateCard}
+        onDelete={deleteCard}
       />
     );
   }
@@ -577,6 +706,8 @@ export default function App() {
         items={investments}
         settings={settings}
         onAdd={addInv}
+        onUpdate={updateInvestment}
+        onDelete={deleteInvestment}
       />
     );
   }
@@ -597,6 +728,8 @@ export default function App() {
       <Recurring
         items={recurring}
         onAdd={addRecurring}
+        onUpdate={updateRecurring}
+        onDelete={deleteRecurring}
       />
     );
   }
