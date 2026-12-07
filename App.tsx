@@ -76,18 +76,6 @@ function recurringFromDatabase(row: any): RecurringExpense {
   };
 }
 
-function goalFromDatabase(row: any): Goal {
-  return {
-    id: row.$id,
-    name: row.name,
-    targetAmount: Number(row.targetAmount || 0),
-    currentAmount: Number(row.currentAmount || 0),
-    deadline: row.deadline || undefined,
-    objective: row.category || "",
-    monthlyContribution: 0,
-  };
-}
-
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ready, setReady] = useState(false);
@@ -101,7 +89,14 @@ export default function App() {
   const [settings, setSettings] = useState(defaultSettings);
 
   async function loadData(u: any) {
-    const [tx, c, inv, g, r, s] = await Promise.all([
+    const [
+      tx,
+      c,
+      inv,
+      g,
+      r,
+      s,
+    ] = await Promise.all([
       listRowsByUser<Transaction>(TABLES.transactions, u.$id),
       listRowsByUser<Card>(TABLES.cards, u.$id),
       listRowsByUser<Investment>(TABLES.investments, u.$id),
@@ -146,7 +141,16 @@ export default function App() {
       objective: "",
     })));
 
-    setGoals(g.map(goalFromDatabase));
+    setGoals(g.map((row: any) => ({
+      id: row.$id,
+      name: row.name,
+      targetAmount: Number(row.targetAmount || 0),
+      currentAmount: Number(row.currentAmount || 0),
+      deadline: row.deadline || undefined,
+      objective: row.category || "",
+      monthlyContribution: 0,
+    })));
+
     setRecurring(r.map(recurringFromDatabase));
 
     if (s[0]) {
@@ -276,35 +280,40 @@ export default function App() {
     }]);
   }
 
-  // METAS: ADICIONAR
   async function addGoal(g: Goal) {
-    const payload = {
-      name: g.name.trim(),
-      targetAmount: Number(g.targetAmount),
-      currentAmount: Number(g.currentAmount),
-      deadline: g.deadline
-        ? new Date(g.deadline).toISOString()
-        : null,
-      category: g.objective || "",
-      active: true,
-    };
-
-    const saved = await createUserRow(
+    const r = await createUserRow(
       TABLES.goals,
       user.$id,
-      payload
+      {
+        name: g.name,
+        targetAmount: Number(g.targetAmount),
+        currentAmount: Number(g.currentAmount),
+        deadline: g.deadline
+          ? new Date(g.deadline).toISOString()
+          : null,
+        category: g.objective || "",
+        active: true,
+      }
     );
 
-    setGoals((current) => [
-      ...current,
-      goalFromDatabase(saved),
-    ]);
+    setGoals((current) => [...current, {
+      id: r.$id,
+      name: g.name,
+      targetAmount: Number(g.targetAmount),
+      currentAmount: Number(g.currentAmount),
+      deadline: g.deadline,
+      objective: g.objective,
+      monthlyContribution: 0,
+    }]);
   }
 
-  // METAS: EDITAR
   async function updateGoal(id: string, g: Goal) {
+    if (!id) {
+      throw new Error("Identificador da meta não encontrado.");
+    }
+
     const payload = {
-      name: g.name.trim(),
+      name: g.name,
       targetAmount: Number(g.targetAmount),
       currentAmount: Number(g.currentAmount),
       deadline: g.deadline
@@ -313,25 +322,34 @@ export default function App() {
       category: g.objective || "",
     };
 
-    const saved = await updateRow(
-      TABLES.goals,
-      id,
-      payload
-    );
+    await updateRow(TABLES.goals, id, payload);
 
     setGoals((current) =>
-      current.map((item) =>
-        item.id === id ? goalFromDatabase(saved) : item
+      current.map((goal) =>
+        goal.id === id
+          ? {
+              ...goal,
+              name: g.name,
+              targetAmount: Number(g.targetAmount),
+              currentAmount: Number(g.currentAmount),
+              deadline: g.deadline,
+              objective: g.objective || "",
+              monthlyContribution: 0,
+            }
+          : goal
       )
     );
   }
 
-  // METAS: EXCLUIR
   async function deleteGoal(id: string) {
+    if (!id) {
+      throw new Error("Identificador da meta não encontrado.");
+    }
+
     await deleteRow(TABLES.goals, id);
 
     setGoals((current) =>
-      current.filter((item) => item.id !== id)
+      current.filter((goal) => goal.id !== id)
     );
   }
 
@@ -388,17 +406,9 @@ export default function App() {
     let saved: any;
 
     if (existing) {
-      saved = await updateRow(
-        USER_SETTINGS_TABLE,
-        existing,
-        payload
-      );
+      saved = await updateRow(USER_SETTINGS_TABLE, existing, payload);
     } else {
-      saved = await createUserRow(
-        USER_SETTINGS_TABLE,
-        user.$id,
-        payload
-      );
+      saved = await createUserRow(USER_SETTINGS_TABLE, user.$id, payload);
     }
 
     setSettings({ ...payload, id: saved.$id });
