@@ -76,6 +76,18 @@ function recurringFromDatabase(row: any): RecurringExpense {
   };
 }
 
+function goalFromDatabase(row: any): Goal {
+  return {
+    id: row.$id,
+    name: row.name,
+    targetAmount: Number(row.targetAmount || 0),
+    currentAmount: Number(row.currentAmount || 0),
+    deadline: row.deadline || undefined,
+    objective: row.category || "",
+    monthlyContribution: 0,
+  };
+}
+
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ready, setReady] = useState(false);
@@ -89,14 +101,7 @@ export default function App() {
   const [settings, setSettings] = useState(defaultSettings);
 
   async function loadData(u: any) {
-    const [
-      tx,
-      c,
-      inv,
-      g,
-      r,
-      s,
-    ] = await Promise.all([
+    const [tx, c, inv, g, r, s] = await Promise.all([
       listRowsByUser<Transaction>(TABLES.transactions, u.$id),
       listRowsByUser<Card>(TABLES.cards, u.$id),
       listRowsByUser<Investment>(TABLES.investments, u.$id),
@@ -119,12 +124,20 @@ export default function App() {
       totalInstallments: Number(row.totalInstallments || 1),
       cardId: row.cardId || undefined,
     })));
+
     setCards(c.map((row: any) => ({
-      id: row.$id, name: row.name, limit: Number(row.limit || 0),
-      closingDay: Number(row.closingDay || 1), dueDay: Number(row.dueDay || 1),
+      id: row.$id,
+      name: row.name,
+      limit: Number(row.limit || 0),
+      closingDay: Number(row.closingDay || 1),
+      dueDay: Number(row.dueDay || 1),
     })));
+
     setInvestments(inv.map((row: any) => ({
-      id: row.$id, name: row.name, type: row.type || "", institution: "",
+      id: row.$id,
+      name: row.name,
+      type: row.type || "",
+      institution: "",
       initialAmount: Number(row.initialAmount || 0),
       monthlyContribution: Number(row.monthlyContribution || 0),
       annualRatePct: Number(row.annualRate || 0),
@@ -132,11 +145,8 @@ export default function App() {
       termMonths: Number(row.projectionMonths || 0),
       objective: "",
     })));
-    setGoals(g.map((row: any) => ({
-      id: row.$id, name: row.name, targetAmount: Number(row.targetAmount || 0),
-      currentAmount: Number(row.currentAmount || 0), deadline: row.deadline || undefined,
-      objective: row.category || "", monthlyContribution: 0,
-    })));
+
+    setGoals(g.map(goalFromDatabase));
     setRecurring(r.map(recurringFromDatabase));
 
     if (s[0]) {
@@ -180,14 +190,33 @@ export default function App() {
     const r = await createUserRow(
       TABLES.transactions,
       user.$id,
-      { description: t.description, amount: Number(t.amount), type: t.type, category: t.category, date: new Date(t.date).toISOString(), account: t.paymentMethod || "Pix", notes: t.notes || "", installment: Number(t.currentInstallment || 1), totalInstallments: Number(t.totalInstallments || 1), installmentId: "", cardId: t.cardId || "" }
+      {
+        description: t.description,
+        amount: Number(t.amount),
+        type: t.type,
+        category: t.category,
+        date: new Date(t.date).toISOString(),
+        account: t.paymentMethod || "Pix",
+        notes: t.notes || "",
+        installment: Number(t.currentInstallment || 1),
+        totalInstallments: Number(t.totalInstallments || 1),
+        installmentId: "",
+        cardId: t.cardId || "",
+      }
     );
 
     setTransactions((current) => [...current, {
-      id: r.$id, description: t.description, amount: Number(t.amount), type: t.type,
-      category: t.category, date: t.date, paymentMethod: t.paymentMethod,
-      cardId: t.cardId, totalInstallments: Number(t.totalInstallments || 1),
-      currentInstallment: 1, notes: t.notes,
+      id: r.$id,
+      description: t.description,
+      amount: Number(t.amount),
+      type: t.type,
+      category: t.category,
+      date: t.date,
+      paymentMethod: t.paymentMethod,
+      cardId: t.cardId,
+      totalInstallments: Number(t.totalInstallments || 1),
+      currentInstallment: 1,
+      notes: t.notes,
     }]);
   }
 
@@ -195,12 +224,24 @@ export default function App() {
     const r = await createUserRow(
       TABLES.cards,
       user.$id,
-      { name: c.name, brand: (c as any).brand || "", limit: Number(c.limit), closingDay: Number(c.closingDay), dueDay: Number(c.dueDay), currentBill: 0, previousBill: 0, active: true }
+      {
+        name: c.name,
+        brand: (c as any).brand || "",
+        limit: Number(c.limit),
+        closingDay: Number(c.closingDay),
+        dueDay: Number(c.dueDay),
+        currentBill: 0,
+        previousBill: 0,
+        active: true,
+      }
     );
 
     setCards((current) => [...current, {
-      id: r.$id, name: c.name, limit: Number(c.limit),
-      closingDay: Number(c.closingDay), dueDay: Number(c.dueDay),
+      id: r.$id,
+      name: c.name,
+      limit: Number(c.limit),
+      closingDay: Number(c.closingDay),
+      dueDay: Number(c.dueDay),
     }]);
   }
 
@@ -208,29 +249,90 @@ export default function App() {
     const r = await createUserRow(
       TABLES.investments,
       user.$id,
-      { name: i.name, type: i.type, initialAmount: Number(i.initialAmount || 0), currentAmount: Number(i.initialAmount || 0), monthlyContribution: Number(i.monthlyContribution || 0), annualRate: Number(i.annualRatePct || 0), percentageCdi: Number(i.cdiPct || 0), projectionMonths: Number(i.termMonths || 0), goalAmount: 0 }
+      {
+        name: i.name,
+        type: i.type,
+        initialAmount: Number(i.initialAmount || 0),
+        currentAmount: Number(i.initialAmount || 0),
+        monthlyContribution: Number(i.monthlyContribution || 0),
+        annualRate: Number(i.annualRatePct || 0),
+        percentageCdi: Number(i.cdiPct || 0),
+        projectionMonths: Number(i.termMonths || 0),
+        goalAmount: 0,
+      }
     );
 
     setInvestments((current) => [...current, {
-      id: r.$id, name: i.name, institution: "", type: i.type,
-      initialAmount: Number(i.initialAmount || 0), monthlyContribution: Number(i.monthlyContribution || 0),
-      annualRatePct: Number(i.annualRatePct || 0), cdiPct: Number(i.cdiPct || 0),
-      termMonths: Number(i.termMonths || 0), objective: i.objective,
+      id: r.$id,
+      name: i.name,
+      institution: "",
+      type: i.type,
+      initialAmount: Number(i.initialAmount || 0),
+      monthlyContribution: Number(i.monthlyContribution || 0),
+      annualRatePct: Number(i.annualRatePct || 0),
+      cdiPct: Number(i.cdiPct || 0),
+      termMonths: Number(i.termMonths || 0),
+      objective: i.objective,
     }]);
   }
 
+  // METAS: ADICIONAR
   async function addGoal(g: Goal) {
-    const r = await createUserRow(
+    const payload = {
+      name: g.name.trim(),
+      targetAmount: Number(g.targetAmount),
+      currentAmount: Number(g.currentAmount),
+      deadline: g.deadline
+        ? new Date(g.deadline).toISOString()
+        : null,
+      category: g.objective || "",
+      active: true,
+    };
+
+    const saved = await createUserRow(
       TABLES.goals,
       user.$id,
-      { name: g.name, targetAmount: Number(g.targetAmount), currentAmount: Number(g.currentAmount), deadline: g.deadline ? new Date(g.deadline).toISOString() : null, category: g.objective || "", active: true }
+      payload
     );
 
-    setGoals((current) => [...current, {
-      id: r.$id, name: g.name, targetAmount: Number(g.targetAmount),
-      currentAmount: Number(g.currentAmount), deadline: g.deadline,
-      objective: g.objective, monthlyContribution: 0,
-    }]);
+    setGoals((current) => [
+      ...current,
+      goalFromDatabase(saved),
+    ]);
+  }
+
+  // METAS: EDITAR
+  async function updateGoal(id: string, g: Goal) {
+    const payload = {
+      name: g.name.trim(),
+      targetAmount: Number(g.targetAmount),
+      currentAmount: Number(g.currentAmount),
+      deadline: g.deadline
+        ? new Date(g.deadline).toISOString()
+        : null,
+      category: g.objective || "",
+    };
+
+    const saved = await updateRow(
+      TABLES.goals,
+      id,
+      payload
+    );
+
+    setGoals((current) =>
+      current.map((item) =>
+        item.id === id ? goalFromDatabase(saved) : item
+      )
+    );
+  }
+
+  // METAS: EXCLUIR
+  async function deleteGoal(id: string) {
+    await deleteRow(TABLES.goals, id);
+
+    setGoals((current) =>
+      current.filter((item) => item.id !== id)
+    );
   }
 
   async function addRecurring(item: RecurringExpense) {
@@ -281,13 +383,24 @@ export default function App() {
       cdiAnnualPct: Number(s.cdiAnnualPct) || 0,
       currency: s.currency || "BRL",
     };
+
     const existing = settings.id;
     let saved: any;
+
     if (existing) {
-      saved = await updateRow(USER_SETTINGS_TABLE, existing, payload);
+      saved = await updateRow(
+        USER_SETTINGS_TABLE,
+        existing,
+        payload
+      );
     } else {
-      saved = await createUserRow(USER_SETTINGS_TABLE, user.$id, payload);
+      saved = await createUserRow(
+        USER_SETTINGS_TABLE,
+        user.$id,
+        payload
+      );
     }
+
     setSettings({ ...payload, id: saved.$id });
   }
 
@@ -375,6 +488,8 @@ export default function App() {
       <Goals
         goals={goals}
         onAdd={addGoal}
+        onUpdate={updateGoal}
+        onDelete={deleteGoal}
       />
     );
   }
