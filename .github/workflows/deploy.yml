@@ -36,7 +36,7 @@ jobs:
         env:
           VITE_APPWRITE_ENDPOINT: https://nyc.cloud.appwrite.io/v1
           VITE_APPWRITE_PROJECT_ID: 6b01e299000b19ac36ce
-          VITE_APPWRITE_DATABASE_ID: 6b01e350001ca47807e5
+          VITE_APPWRITE_DATABASE_ID: 6b11955c003c464992ec
           VITE_APPWRITE_TABLE_SETTINGS: settings
           VITE_APPWRITE_TABLE_ACCOUNTS: accounts
           VITE_APPWRITE_TABLE_CARDS: cards
