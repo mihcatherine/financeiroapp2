@@ -841,3 +841,387 @@ select:focus-visible {
     padding: 17px 12px;
   }
 }
+/* Dashboard - identidade botânica sofisticada */
+
+.dashboard-page {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+}
+
+.dashboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.dashboard-header h1 {
+  margin: 5px 0;
+  font-size: 31px;
+  letter-spacing: -1px;
+  color: #263b2b;
+  font-weight: 750;
+}
+
+.dashboard-header p {
+  margin: 0;
+  color: #858579;
+  font-size: 13px;
+}
+
+.dashboard-eyebrow {
+  color: #9b8355;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1.8px;
+}
+
+.dashboard-filters {
+  display: flex;
+  gap: 10px;
+}
+
+.dashboard-filters label {
+  display: grid;
+  gap: 5px;
+  color: #858579;
+  font-size: 10px;
+}
+
+.dashboard-filters select {
+  min-width: 115px;
+  padding: 10px 13px;
+  color: #334a37;
+  background: #fffdf8;
+  border: 1px solid #e6dfd0;
+  border-radius: 10px;
+  outline: none;
+}
+
+.dashboard-welcome {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 25px 28px;
+  border: 1px solid #e8e0d0;
+  border-radius: 17px;
+  background: linear-gradient(115deg, #f0eee3, #fffdf8 72%);
+  box-shadow: 0 5px 20px rgba(66, 75, 49, 0.045);
+}
+
+.dashboard-welcome h2 {
+  margin: 7px 0 4px;
+  color: #304735;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+
+.dashboard-welcome p {
+  margin: 0;
+  color: #858579;
+  font-size: 12px;
+}
+
+.dashboard-welcome-balance {
+  min-width: 205px;
+  padding-left: 24px;
+  border-left: 1px solid #ded6c5;
+}
+
+.dashboard-welcome-balance span,
+.dashboard-welcome-balance small {
+  display: block;
+  color: #858579;
+  font-size: 11px;
+}
+
+.dashboard-welcome-balance strong {
+  display: block;
+  margin: 5px 0;
+  color: #36533a;
+  font-size: 25px;
+  letter-spacing: -0.8px;
+}
+
+.dashboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dashboard-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dashboard-section-heading h2 {
+  margin: 4px 0 0;
+  color: #304735;
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+
+.dashboard-period-tag {
+  padding: 7px 12px;
+  color: #6d795e;
+  background: #edf0e7;
+  border-radius: 20px;
+  font-size: 11px;
+}
+
+.dashboard-kpis {
+  gap: 13px;
+}
+
+.dashboard-kpis .kpi {
+  border: 1px solid #e9e4d8;
+  border-radius: 14px;
+  background: #fffdf8;
+  box-shadow: 0 4px 15px rgba(66, 75, 49, 0.035);
+}
+
+.dashboard-kpis .kpi strong {
+  color: #354b37;
+}
+
+.dashboard-charts {
+  align-items: stretch;
+  gap: 17px;
+}
+
+.dashboard-panel {
+  min-width: 0;
+  padding: 21px;
+  border: 1px solid #e9e3d7;
+  border-radius: 15px;
+  background: #fffdf8;
+  box-shadow: 0 5px 18px rgba(66, 75, 49, 0.04);
+}
+
+.dashboard-panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.dashboard-panel-heading h2 {
+  margin: 0;
+  color: #304735;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dashboard-panel-heading p {
+  margin: 5px 0 0;
+  color: #929184;
+  font-size: 11px;
+}
+
+.dashboard-panel-icon {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border: 1px solid #e7dec9;
+  border-radius: 9px;
+  color: #a48a54;
+  background: #f7f3e9;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.dashboard-chart {
+  height: 275px;
+  margin-top: 13px;
+}
+
+.dashboard-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 17px;
+  padding-top: 9px;
+  color: #74796d;
+  font-size: 11px;
+}
+
+.dashboard-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dashboard-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.legend-income {
+  background: #526c4c;
+}
+
+.legend-expenses {
+  background: #c39a57;
+}
+
+.legend-investments {
+  background: #9aa58a;
+}
+
+.dashboard-bottom {
+  align-items: stretch;
+  gap: 17px;
+}
+
+.dashboard-goal {
+  padding: 16px 0;
+  border-bottom: 1px solid #eeeae0;
+}
+
+.dashboard-goal:last-child {
+  border-bottom: 0;
+}
+
+.dashboard-goal-info,
+.dashboard-goal-values {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.dashboard-goal-info strong {
+  color: #405441;
+  font-size: 13px;
+}
+
+.dashboard-goal-info span {
+  color: #a48a54;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dashboard-goal-values {
+  margin: 7px 0 9px;
+  color: #858579;
+  font-size: 10px;
+}
+
+.dashboard-progress {
+  height: 7px;
+  background: #eeeadd;
+}
+
+.dashboard-progress i {
+  background: linear-gradient(90deg, #657d59, #b49a62);
+}
+
+.dashboard-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid #eeeae0;
+}
+
+.dashboard-summary > div:last-child {
+  border-bottom: 0;
+}
+
+.dashboard-summary span {
+  color: #858579;
+  font-size: 12px;
+}
+
+.dashboard-summary strong {
+  color: #405441;
+  font-size: 14px;
+}
+
+.dashboard-empty {
+  padding: 28px 10px;
+  text-align: center;
+  color: #75806e;
+  font-size: 12px;
+}
+
+.dashboard-empty p {
+  color: #99998d;
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .dashboard-page {
+    gap: 20px;
+  }
+
+  .dashboard-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-header h1 {
+    font-size: 26px;
+  }
+
+  .dashboard-filters {
+    width: 100%;
+  }
+
+  .dashboard-filters label {
+    flex: 1;
+  }
+
+  .dashboard-filters select {
+    width: 100%;
+  }
+
+  .dashboard-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 20px;
+  }
+
+  .dashboard-welcome-balance {
+    width: 100%;
+    padding: 14px 0 0;
+    border-left: 0;
+    border-top: 1px solid #ded6c5;
+  }
+
+  .dashboard-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-charts,
+  .dashboard-bottom {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-panel {
+    padding: 16px;
+  }
+
+  .dashboard-chart {
+    height: 250px;
+  }
+
+  .dashboard-legend {
+    gap: 10px;
+  }
+}
+
+@media (max-width: 390px) {
+  .dashboard-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-welcome-balance strong {
+    font-size: 22px;
+  }
+}
