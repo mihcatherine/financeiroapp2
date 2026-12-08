@@ -69,6 +69,7 @@ export interface Investment {
   institution: string;
   type: string;
   initialAmount: number;
+  currentAmount?: number;
   monthlyContribution: number;
   cdiPct?: number;
   annualRatePct?: number;
