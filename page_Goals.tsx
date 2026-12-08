@@ -2,122 +2,65 @@ import { useState } from "react";
 import type { Goal } from "./domain_types";
 import { brl, pct } from "./lib_format";
 
-type GoalsProps = {
-  goals: Goal[];
-  onAdd: (goal: Goal) => Promise<void>;
-  onUpdate: (id: string, goal: Goal) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
-};
-
-const emptyForm = (): Partial<Goal> => ({
-  name: "",
-  targetAmount: 0,
-  currentAmount: 0,
-  deadline: "",
-  objective: "",
-});
-
 export default function Goals({
   goals,
   onAdd,
-  onUpdate,
+  onEdit,
   onDelete,
-}: GoalsProps) {
+}: {
+  goals: Goal[];
+  onAdd: (g: Goal) => Promise<void>;
+  onEdit: (id: string, g: Goal) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<Partial<Goal>>(emptyForm());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [f, setF] = useState<Partial<Goal>>({
+    targetAmount: 0,
+    currentAmount: 0,
+    monthlyContribution: 0,
+  });
 
-  function startAdd() {
-    setEditingId(null);
-    setForm(emptyForm());
-    setError("");
-    setOpen(true);
-  }
-
-  function startEdit(goal: Goal) {
-    if (!goal.id) {
-      setError("Não foi possível identificar esta meta.");
-      return;
-    }
-
-    setEditingId(goal.id);
-    setForm({
-      ...goal,
-      deadline: goal.deadline
-        ? String(goal.deadline).slice(0, 10)
-        : "",
-    });
-    setError("");
-    setOpen(true);
-  }
-
-  async function save(e: React.FormEvent) {
+  const add = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    setSaving(true);
     setError("");
-
-    if (!form.name?.trim()) {
-      setError("Informe o nome da meta.");
-      return;
-    }
-
-    if (Number(form.targetAmount) <= 0) {
-      setError("Informe um valor desejado maior que zero.");
-      return;
-    }
-
-    const payload: Goal = {
-      id: editingId || undefined,
-      name: form.name.trim(),
-      targetAmount: Number(form.targetAmount || 0),
-      currentAmount: Number(form.currentAmount || 0),
-      deadline: form.deadline || undefined,
-      monthlyContribution: 0,
-      objective: form.objective || "",
-    };
 
     try {
-      setSaving(true);
+      const payload: Goal = {
+        id: editingId || undefined,
+        name: f.name || "Meta",
+        targetAmount: +(f.targetAmount || 0),
+        currentAmount: +(f.currentAmount || 0),
+        monthlyContribution: +(f.monthlyContribution || 0),
+        deadline: f.deadline,
+        objective: f.objective,
+        notes: f.notes,
+      };
 
-      if (editingId) {
-        await onUpdate(editingId, payload);
-      } else {
-        await onAdd(payload);
-      }
+      if (editingId) await onEdit(editingId, payload);
+      else await onAdd(payload);
 
       setOpen(false);
-      setForm(emptyForm());
       setEditingId(null);
+      setF({
+        targetAmount: 0,
+        currentAmount: 0,
+        monthlyContribution: 0,
+      });
     } catch (err) {
-      console.error("Erro ao salvar meta:", err);
-      setError("Não foi possível salvar. Seus dados foram preservados. Tente novamente.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível salvar a meta."
+      );
     } finally {
       setSaving(false);
     }
-  }
-
-  async function remove(goal: Goal) {
-    if (!goal.id) {
-      setError("Não foi possível identificar esta meta.");
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Deseja realmente excluir a meta "${goal.name}"?`
-    );
-
-    if (!confirmed) return;
-
-    setError("");
-
-    try {
-      await onDelete(goal.id);
-    } catch (err) {
-      console.error("Erro ao excluir meta:", err);
-      setError("Não foi possível excluir a meta. Tente novamente.");
-    }
-  }
+  };
 
   return (
     <div>
@@ -127,62 +70,46 @@ export default function Goals({
           <p>Transforme planos em objetivos acompanháveis.</p>
         </div>
 
-        <button className="primary" onClick={startAdd}>
+        <button
+          className="primary"
+          onClick={() => {
+            setEditingId(null);
+            setF({
+              targetAmount: 0,
+              currentAmount: 0,
+              monthlyContribution: 0,
+            });
+            setError("");
+            setOpen(true);
+          }}
+        >
           + Nova meta
         </button>
       </header>
 
-      {error && <p role="alert" className="error-message">{error}</p>}
-
       <div className="goal-grid">
-        {goals.map((goal) => {
-          const progress = goal.targetAmount
-            ? Math.min(
-                1,
-                goal.currentAmount / goal.targetAmount
-              )
+        {goals.map((g) => {
+          const p = g.targetAmount
+            ? Math.min(1, g.currentAmount / g.targetAmount)
             : 0;
 
           return (
-            <section className="panel" key={goal.id}>
+            <section className="panel" key={g.id}>
               <div className="goal-title">
-                <h2>{goal.name}</h2>
-                <b>{pct(progress)}</b>
+                <h2>{g.name}</h2>
+                <b>{pct(p)}</b>
               </div>
-
-              <div className="progress">
-                <i style={{ width: `${progress * 100}%` }} />
-              </div>
-
-              <div className="goal-values">
-                <span>
-                  {brl(goal.currentAmount)} acumulados
-                </span>
-                <span>
-                  {brl(
-                    Math.max(
-                      0,
-                      goal.targetAmount - goal.currentAmount
-                    )
-                  )} restantes
-                </span>
-              </div>
-
-              {goal.deadline && (
-                <small>
-                  Prazo: {new Date(
-                    goal.deadline
-                  ).toLocaleDateString("pt-BR", {
-                    timeZone: "UTC",
-                  })}
-                </small>
-              )}
 
               <div className="modal-actions">
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => startEdit(goal)}
+                  onClick={() => {
+                    setEditingId(g.id || null);
+                    setF({ ...g });
+                    setError("");
+                    setOpen(true);
+                  }}
                 >
                   Editar
                 </button>
@@ -190,18 +117,41 @@ export default function Goals({
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => remove(goal)}
+                  onClick={async () => {
+                    if (g.id && window.confirm("Excluir esta meta?")) {
+                      try {
+                        await onDelete(g.id);
+                      } catch (err) {
+                        alert(
+                          err instanceof Error
+                            ? err.message
+                            : "Não foi possível excluir."
+                        );
+                      }
+                    }
+                  }}
                 >
                   Excluir
                 </button>
               </div>
+
+              <div className="progress">
+                <i style={{ width: `${p * 100}%` }} />
+              </div>
+
+              <div className="goal-values">
+                <span>{brl(g.currentAmount)} acumulados</span>
+                <span>
+                  {brl(Math.max(0, g.targetAmount - g.currentAmount))} restantes
+                </span>
+              </div>
+
+              <small>
+                Aporte mensal: {brl(g.monthlyContribution)}
+              </small>
             </section>
           );
         })}
-
-        {goals.length === 0 && (
-          <p>Nenhuma meta cadastrada.</p>
-        )}
       </div>
 
       {open && (
@@ -209,40 +159,31 @@ export default function Goals({
           <div className="modal">
             <div className="modal-head">
               <h2>{editingId ? "Editar meta" : "Nova meta"}</h2>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                disabled={saving}
-              >
-                ×
-              </button>
+              <button onClick={() => setOpen(false)}>×</button>
             </div>
 
-            <form onSubmit={save} className="form-grid">
+            <form onSubmit={add} className="form-grid">
               <label className="span2">
                 Nome
                 <input
                   required
-                  maxLength={100}
-                  value={form.name ?? ""}
+                  value={f.name ?? ""}
                   onChange={(e) =>
-                    setForm({ ...form, name: e.target.value })
+                    setF({ ...f, name: e.target.value })
                   }
                 />
               </label>
 
               <label>
-                Valor desejado
+                Valor necessário
                 <input
-                  required
                   type="number"
-                  min="0.01"
                   step="0.01"
-                  value={form.targetAmount ?? 0}
+                  value={f.targetAmount ?? ""}
                   onChange={(e) =>
-                    setForm({
-                      ...form,
-                      targetAmount: Number(e.target.value),
+                    setF({
+                      ...f,
+                      targetAmount: +e.target.value,
                     })
                   }
                 />
@@ -252,13 +193,27 @@ export default function Goals({
                 Valor acumulado
                 <input
                   type="number"
-                  min="0"
                   step="0.01"
-                  value={form.currentAmount ?? 0}
+                  value={f.currentAmount ?? ""}
                   onChange={(e) =>
-                    setForm({
-                      ...form,
-                      currentAmount: Number(e.target.value),
+                    setF({
+                      ...f,
+                      currentAmount: +e.target.value,
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                Aporte mensal
+                <input
+                  type="number"
+                  step="0.01"
+                  value={f.monthlyContribution ?? ""}
+                  onChange={(e) =>
+                    setF({
+                      ...f,
+                      monthlyContribution: +e.target.value,
                     })
                   }
                 />
@@ -268,49 +223,36 @@ export default function Goals({
                 Prazo
                 <input
                   type="date"
-                  value={form.deadline ?? ""}
+                  value={f.deadline ?? ""}
                   onChange={(e) =>
-                    setForm({
-                      ...form,
+                    setF({
+                      ...f,
                       deadline: e.target.value,
                     })
                   }
                 />
               </label>
 
-              <label>
-                Categoria
-                <input
-                  maxLength={100}
-                  value={form.objective ?? ""}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      objective: e.target.value,
-                    })
-                  }
-                />
-              </label>
-
               {error && (
-                <p className="span2" role="alert">{error}</p>
+                <p
+                  className="span2"
+                  role="alert"
+                  style={{ color: "#c0392b" }}
+                >
+                  {error}
+                </p>
               )}
 
               <div className="modal-actions span2">
                 <button
                   type="button"
                   className="secondary"
-                  disabled={saving}
                   onClick={() => setOpen(false)}
                 >
                   Cancelar
                 </button>
 
-                <button
-                  type="submit"
-                  className="primary"
-                  disabled={saving}
-                >
+                <button className="primary" disabled={saving}>
                   {saving ? "Salvando..." : "Salvar"}
                 </button>
               </div>
