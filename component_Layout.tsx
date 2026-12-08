@@ -1,6 +1,5 @@
 import { ReactNode } from "react";
 import {
-  BarChart3,
   CreditCard,
   Goal,
   Home,
@@ -47,9 +46,10 @@ export default function Layout({
               }}
             />
           </div>
-          <div>
-            <b>organização</b>
-            <span>financeira</span>
+
+          <div className="brand-name">
+            <b>ORGANIZAÇÃO</b>
+            <span>F I N A N C E I R A</span>
           </div>
         </div>
 
