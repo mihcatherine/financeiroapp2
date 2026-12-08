@@ -83,7 +83,10 @@ export default function Cards({
   }
 
   async function remove(card: Card) {
-    if (!card.id || !window.confirm(`Excluir o cartão "${card.name}"?`)) {
+    if (
+      !card.id ||
+      !window.confirm(`Deseja excluir o cartão "${card.name}"?`)
+    ) {
       return;
     }
 
@@ -104,12 +107,12 @@ export default function Cards({
     <div>
       <header className="page-head">
         <div>
-          <h1>cartões</h1>
-          <p>limite, fatura e parcelas sob controle.</p>
+          <h1>Cartões</h1>
+          <p>Limite, fatura e parcelas sob controle.</p>
         </div>
 
         <button className="primary" onClick={startAdd}>
-          + adicionar cartão
+          + Adicionar cartão
         </button>
       </header>
 
@@ -139,13 +142,13 @@ export default function Cards({
               </div>
 
               <div>
-                <small>limite disponível</small>
+                <small>Limite disponível</small>
                 <strong>{brl(Math.max(0, c.limit - used))}</strong>
               </div>
 
               <div className="credit-foot">
-                <span>fatura {brl(used)}</span>
-                <span>vence dia {c.dueDay}</span>
+                <span>Fatura: {brl(used)}</span>
+                <span>Vence dia {c.dueDay}</span>
               </div>
 
               <div className="modal-actions">
@@ -153,14 +156,14 @@ export default function Cards({
                   className="secondary"
                   onClick={() => startEdit(c)}
                 >
-                  editar
+                  Editar
                 </button>
 
                 <button
                   className="secondary"
                   onClick={() => remove(c)}
                 >
-                  excluir
+                  Excluir
                 </button>
               </div>
             </section>
@@ -177,7 +180,7 @@ export default function Cards({
           <div className="modal">
             <div className="modal-head">
               <h2>
-                {editingId ? "editar cartão" : "novo cartão"}
+                {editingId ? "Editar cartão" : "Novo cartão"}
               </h2>
 
               <button
@@ -191,7 +194,7 @@ export default function Cards({
 
             <form onSubmit={save} className="form-grid">
               <label>
-                nome
+                Nome
                 <input
                   required
                   value={form.name ?? ""}
@@ -205,7 +208,7 @@ export default function Cards({
               </label>
 
               <label>
-                limite
+                Limite
                 <input
                   type="number"
                   min="0"
@@ -222,7 +225,7 @@ export default function Cards({
               </label>
 
               <label>
-                fechamento
+                Dia do fechamento
                 <input
                   type="number"
                   min="1"
@@ -239,7 +242,7 @@ export default function Cards({
               </label>
 
               <label>
-                vencimento
+                Dia do vencimento
                 <input
                   type="number"
                   min="1"
@@ -268,14 +271,14 @@ export default function Cards({
                   onClick={() => setOpen(false)}
                   disabled={saving}
                 >
-                  cancelar
+                  Cancelar
                 </button>
 
                 <button
                   className="primary"
                   disabled={saving}
                 >
-                  {saving ? "salvando..." : "salvar"}
+                  {saving ? "Salvando..." : "Salvar cartão"}
                 </button>
               </div>
             </form>
