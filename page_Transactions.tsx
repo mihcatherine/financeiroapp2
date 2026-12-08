@@ -38,9 +38,7 @@ export default function Transactions({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<Partial<Transaction>>(
-    emptyForm()
-  );
+  const [form, setForm] = useState<Partial<Transaction>>(emptyForm());
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -96,6 +94,8 @@ export default function Transactions({
       cardId: form.cardId,
       currentInstallment: Number(form.currentInstallment || 1),
       totalInstallments: Number(form.totalInstallments || 1),
+      firstInstallmentDate:
+        form.firstInstallmentDate || form.date,
       notes: form.notes || "",
     };
 
@@ -151,12 +151,14 @@ export default function Transactions({
     <div>
       <header className="page-head">
         <div>
-          <h1>lançamentos</h1>
-          <p>gerencie suas entradas, saídas e movimentações.</p>
+          <h1>Lançamentos</h1>
+          <p>
+            Gerencie suas entradas, saídas e movimentações.
+          </p>
         </div>
 
         <button className="primary" onClick={startAdd}>
-          + novo lançamento
+          + Novo lançamento
         </button>
       </header>
 
@@ -170,12 +172,12 @@ export default function Transactions({
         <table className="data-table">
           <thead>
             <tr>
-              <th>descrição</th>
-              <th>categoria</th>
-              <th>data</th>
-              <th>tipo</th>
-              <th>valor</th>
-              <th>ações</th>
+              <th>Descrição</th>
+              <th>Categoria</th>
+              <th>Data</th>
+              <th>Tipo</th>
+              <th>Valor</th>
+              <th>Ações</th>
             </tr>
           </thead>
 
@@ -183,9 +185,7 @@ export default function Transactions({
             {orderedTransactions.map((transaction) => (
               <tr key={transaction.id}>
                 <td>{transaction.description}</td>
-
                 <td>{transaction.category || "—"}</td>
-
                 <td>
                   {transaction.date
                     ? new Date(
@@ -193,25 +193,22 @@ export default function Transactions({
                       ).toLocaleDateString("pt-BR")
                     : "—"}
                 </td>
-
                 <td>{transaction.type}</td>
-
                 <td>{brl(Number(transaction.amount || 0))}</td>
-
                 <td>
                   <div className="modal-actions">
                     <button
                       className="secondary"
                       onClick={() => startEdit(transaction)}
                     >
-                      editar
+                      Editar
                     </button>
 
                     <button
                       className="secondary"
                       onClick={() => remove(transaction)}
                     >
-                      excluir
+                      Excluir
                     </button>
                   </div>
                 </td>
@@ -231,8 +228,8 @@ export default function Transactions({
             <div className="modal-head">
               <h2>
                 {editingId
-                  ? "editar lançamento"
-                  : "novo lançamento"}
+                  ? "Editar lançamento"
+                  : "Novo lançamento"}
               </h2>
 
               <button
@@ -246,7 +243,7 @@ export default function Transactions({
 
             <form onSubmit={save} className="form-grid">
               <label className="span2">
-                descrição
+                Descrição
                 <input
                   required
                   value={form.description ?? ""}
@@ -261,7 +258,7 @@ export default function Transactions({
               </label>
 
               <label>
-                valor
+                Valor
                 <input
                   type="number"
                   min="0.01"
@@ -278,7 +275,7 @@ export default function Transactions({
               </label>
 
               <label>
-                data
+                Data
                 <input
                   type="date"
                   required
@@ -293,7 +290,7 @@ export default function Transactions({
               </label>
 
               <label>
-                tipo de lançamento
+                Tipo de lançamento
                 <select
                   value={form.type ?? "Saída"}
                   onChange={(e) =>
@@ -314,7 +311,7 @@ export default function Transactions({
               </label>
 
               <label>
-                categoria
+                Categoria
                 <input
                   value={form.category ?? ""}
                   onChange={(e) =>
@@ -328,7 +325,7 @@ export default function Transactions({
               </label>
 
               <label>
-                forma de pagamento
+                Forma de pagamento
                 <select
                   value={form.paymentMethod ?? "Pix"}
                   onChange={(e) =>
@@ -357,7 +354,7 @@ export default function Transactions({
 
               {form.paymentMethod === "Cartão de crédito" && (
                 <label>
-                  cartão utilizado
+                  Cartão utilizado
                   <select
                     required
                     value={form.cardId ?? ""}
@@ -383,7 +380,7 @@ export default function Transactions({
               )}
 
               <label>
-                número de parcelas
+                Número de parcelas
                 <input
                   type="number"
                   min="1"
@@ -397,8 +394,29 @@ export default function Transactions({
                 />
               </label>
 
+              {form.type === "Saída" &&
+                form.paymentMethod === "Cartão de crédito" && (
+                  <label>
+                    Data da primeira parcela
+                    <input
+                      type="date"
+                      value={
+                        form.firstInstallmentDate ||
+                        form.date ||
+                        ""
+                      }
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          firstInstallmentDate: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                )}
+
               <label className="span2">
-                observações
+                Observações
                 <textarea
                   value={form.notes ?? ""}
                   onChange={(e) =>
@@ -424,14 +442,14 @@ export default function Transactions({
                   onClick={() => setOpen(false)}
                   disabled={saving}
                 >
-                  cancelar
+                  Cancelar
                 </button>
 
                 <button
                   className="primary"
                   disabled={saving}
                 >
-                  {saving ? "salvando..." : "salvar lançamento"}
+                  {saving ? "Salvando..." : "Salvar lançamento"}
                 </button>
               </div>
             </form>
