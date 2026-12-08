@@ -1329,3 +1329,25 @@ textarea:focus-visible {
   font-size: 10px;
   letter-spacing: 3px;
 }
+/* logo sem fundo e em tamanho maior */
+
+.brand-mark {
+  width: 64px !important;
+  height: 64px !important;
+  min-width: 64px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-mark img {
+  width: 64px !important;
+  height: 64px !important;
+  object-fit: contain;
+  display: block;
+}
