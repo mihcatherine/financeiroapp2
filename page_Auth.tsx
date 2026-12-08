@@ -35,23 +35,23 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <div className="brand centered">
-          <img
-            src="/financeiroapp/logo.svg"
-            alt="Logo Organização Financeira"
-            style={{
-              width: "88px",
-              height: "88px",
-              objectFit: "contain",
-              display: "block",
-              margin: "0 auto 12px",
-            }}
-          />
-          <div>
-            <b>organização</b>
-            <span>financeira</span>
-          </div>
-        </div>
+       <div className="brand centered">
+  <img
+    src="/financeiroapp/logo.svg"
+    alt="Logo Organização Financeira"
+    style={{
+      width: "88px",
+      height: "88px",
+      objectFit: "contain",
+      display: "block",
+      margin: "0 auto 12px",
+    }}
+  />
+  <div className="brand-name">
+    <b>ORGANIZAÇÃO</b>
+    <span>F I N A N C E I R A</span>
+  </div>
+</div>
 
         <h1>
           {mode === "login"
