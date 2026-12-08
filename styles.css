@@ -1225,3 +1225,75 @@ select:focus-visible {
     font-size: 22px;
   }
 }
+/* Nova identidade visual do menu lateral */
+
+.sidebar {
+  background: linear-gradient(180deg, #e9ecdf 0%, #e2e7d9 100%);
+  color: #354735;
+  border-right: 1px solid #d9dece;
+  box-shadow: 4px 0 20px rgba(65, 76, 52, 0.04);
+}
+
+.sidebar .brand {
+  margin-bottom: 42px;
+}
+
+.sidebar .brand-mark {
+  background: #f8f5eb;
+  color: #8d7545;
+  border: 1px solid #d8c69e;
+}
+
+.sidebar .brand b {
+  color: #354735;
+  font-size: 15px;
+}
+
+.sidebar .brand span {
+  color: #78816e;
+  opacity: 1;
+}
+
+.sidebar .nav-item {
+  color: #65715f;
+  border-radius: 11px;
+  font-weight: 550;
+}
+
+.sidebar .nav-item svg {
+  color: #78866d;
+}
+
+.sidebar .nav-item:hover {
+  background: #dce3d5;
+  color: #354735;
+}
+
+.sidebar .nav-item.active {
+  background: #536b51;
+  color: #fffdf5;
+  box-shadow: inset 3px 0 0 #c9ad70;
+}
+
+.sidebar .nav-item.active svg {
+  color: #f5e8c9;
+}
+
+.sidebar .logout {
+  color: #697563;
+}
+
+.sidebar .logout:hover {
+  background: #dce3d5;
+  color: #354735;
+}
+
+/* Ajuste do menu em telas pequenas */
+
+@media (max-width: 760px) {
+  .sidebar {
+    background: #e9ecdf;
+    border-right: 0;
+    border-bottom: 1px solid #d9dece;
+  }
+}
