@@ -15,26 +15,18 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
     setLoading(true);
 
     try {
-      if (mode === "login") {
-        await login(email, password);
-      } else if (mode === "register") {
-        await register(name, email, password);
-      } else {
+      if (mode === "login") await login(email, password);
+      else if (mode === "register") await register(name, email, password);
+      else
         await requestPasswordReset(
           email,
           `${window.location.origin}/reset-password`
         );
-      }
 
-      if (mode !== "recovery") {
-        onSuccess();
-      } else {
-        setMode("login");
-      }
+      if (mode !== "recovery") onSuccess();
+      else setMode("login");
     } catch (err: any) {
-      setError(
-        err?.message ?? "Não foi possível concluir a operação."
-      );
+      setError(err?.message ?? "não foi possível concluir a operação.");
     } finally {
       setLoading(false);
     }
@@ -44,27 +36,37 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
     <div className="auth-page">
       <div className="auth-card">
         <div className="brand centered">
-          <div className="brand-mark">O</div>
+          <img
+            src="/financeiroapp/logo.svg"
+            alt="Logo Organização Financeira"
+            style={{
+              width: "88px",
+              height: "88px",
+              objectFit: "contain",
+              display: "block",
+              margin: "0 auto 12px",
+            }}
+          />
           <div>
-            <b>Organização</b>
-            <span>Financeira</span>
+            <b>organização</b>
+            <span>financeira</span>
           </div>
         </div>
 
         <h1>
           {mode === "login"
-            ? "Entrar"
+            ? "entrar"
             : mode === "register"
-              ? "Criar conta"
-              : "Recuperar senha"}
+              ? "criar conta"
+              : "recuperar senha"}
         </h1>
 
         <p className="muted">
           {mode === "login"
-            ? "Seu dinheiro, organizado em um só lugar."
+            ? "seu dinheiro, organizado em um só lugar."
             : mode === "register"
-              ? "Crie sua conta e comece a organizar sua vida financeira."
-              : "Enviaremos as instruções para o seu e-mail."}
+              ? "crie sua conta e comece a organizar sua vida financeira."
+              : "enviaremos as instruções para o seu e-mail."}
         </p>
 
         <form onSubmit={submit}>
@@ -72,7 +74,7 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Nome"
+              placeholder="nome"
               required
             />
           )}
@@ -81,7 +83,7 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="E-mail"
+            placeholder="e-mail"
             required
           />
 
@@ -90,7 +92,7 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Senha"
+              placeholder="senha"
               minLength={8}
               required
             />
@@ -98,36 +100,30 @@ export default function Auth({ onSuccess }: { onSuccess: () => void }) {
 
           {error && <div className="error">{error}</div>}
 
-          <button
-            className="primary wide"
-            disabled={loading}
-          >
+          <button className="primary wide" disabled={loading}>
             {loading
-              ? "Aguarde..."
+              ? "aguarde..."
               : mode === "login"
-                ? "Entrar"
+                ? "entrar"
                 : mode === "register"
-                  ? "Criar conta"
-                  : "Enviar instruções"}
+                  ? "criar conta"
+                  : "enviar instruções"}
           </button>
         </form>
 
         <div className="auth-links">
           {mode === "login" && (
             <>
-              <button onClick={() => setMode("register")}>
-                Criar conta
-              </button>
-
+              <button onClick={() => setMode("register")}>criar conta</button>
               <button onClick={() => setMode("recovery")}>
-                Esqueci minha senha
+                esqueci minha senha
               </button>
             </>
           )}
 
           {mode !== "login" && (
             <button onClick={() => setMode("login")}>
-              Voltar para entrar
+              voltar para entrar
             </button>
           )}
         </div>
