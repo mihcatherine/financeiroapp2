@@ -1288,3 +1288,44 @@ textarea:focus-visible {
     font-size: 22px;
   }
 }
+/* identidade visual da marca */
+
+.brand-name {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.1;
+}
+
+.brand-name b {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  color: #354735;
+}
+
+.brand-name span {
+  display: block;
+  font-family: Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 2.5px;
+  color: #B99A60;
+}
+
+.brand.centered {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0;
+}
+
+.brand.centered .brand-name b {
+  font-size: 21px;
+}
+
+.brand.centered .brand-name span {
+  font-size: 10px;
+  letter-spacing: 3px;
+}
