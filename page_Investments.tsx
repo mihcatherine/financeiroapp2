@@ -60,8 +60,10 @@ export default function Investments({
       return;
     }
 
-    if (Number(form.initialAmount) < 0 ||
-        Number(form.monthlyContribution) < 0) {
+    if (
+      Number(form.initialAmount) < 0 ||
+      Number(form.monthlyContribution) < 0
+    ) {
       setError("Os valores não podem ser negativos.");
       return;
     }
@@ -123,27 +125,32 @@ export default function Investments({
   }
 
   const totalInvested = items.reduce(
-    (total, item) => total + Number(item.initialAmount || 0),
+    (total, item) =>
+      total + Number(item.initialAmount || 0),
     0
   );
 
   const totalMonthly = items.reduce(
-    (total, item) => total + Number(item.monthlyContribution || 0),
+    (total, item) =>
+      total + Number(item.monthlyContribution || 0),
     0
   );
 
-  const cdiAnnual = Number(settings.cdiAnnualPct || 0) * 100;
+  const cdiAnnual =
+    Number(settings.cdiAnnualPct || 0) * 100;
 
   return (
     <div>
       <header className="page-head">
         <div>
-          <h1>investimentos</h1>
-          <p>acompanhe seus investimentos e projeções.</p>
+          <h1>Investimentos</h1>
+          <p>
+            Acompanhe seus investimentos e projeções.
+          </p>
         </div>
 
         <button className="primary" onClick={startAdd}>
-          + novo investimento
+          + Novo investimento
         </button>
       </header>
 
@@ -155,17 +162,17 @@ export default function Investments({
 
       <div className="stats-grid">
         <section className="stat-card">
-          <span>total investido</span>
+          <span>Total investido</span>
           <strong>{brl(totalInvested)}</strong>
         </section>
 
         <section className="stat-card">
-          <span>aportes mensais</span>
+          <span>Aportes mensais</span>
           <strong>{brl(totalMonthly)}</strong>
         </section>
 
         <section className="stat-card">
-          <span>investimentos cadastrados</span>
+          <span>Investimentos cadastrados</span>
           <strong>{items.length}</strong>
         </section>
       </div>
@@ -187,28 +194,28 @@ export default function Investments({
 
             <div className="investment-details">
               <div>
-                <small>valor inicial</small>
+                <small>Valor inicial</small>
                 <strong>
                   {brl(Number(item.initialAmount || 0))}
                 </strong>
               </div>
 
               <div>
-                <small>aporte mensal</small>
+                <small>Aporte mensal</small>
                 <strong>
                   {brl(Number(item.monthlyContribution || 0))}
                 </strong>
               </div>
 
               <div>
-                <small>rentabilidade anual</small>
+                <small>Rentabilidade anual</small>
                 <strong>
                   {Number(item.annualRatePct || 0)}%
                 </strong>
               </div>
 
               <div>
-                <small>percentual do CDI</small>
+                <small>Percentual do CDI</small>
                 <strong>
                   {Number(item.cdiPct || 0)}%
                 </strong>
@@ -220,14 +227,14 @@ export default function Investments({
                 className="secondary"
                 onClick={() => startEdit(item)}
               >
-                editar
+                Editar
               </button>
 
               <button
                 className="secondary"
                 onClick={() => remove(item)}
               >
-                excluir
+                Excluir
               </button>
             </div>
           </section>
@@ -239,7 +246,8 @@ export default function Investments({
       )}
 
       <p className="muted">
-        CDI anual de referência nas configurações: {cdiAnnual.toFixed(2)}%.
+        CDI anual de referência nas configurações:{" "}
+        {cdiAnnual.toFixed(2)}%.
       </p>
 
       {open && (
@@ -248,8 +256,8 @@ export default function Investments({
             <div className="modal-head">
               <h2>
                 {editingId
-                  ? "editar investimento"
-                  : "novo investimento"}
+                  ? "Editar investimento"
+                  : "Novo investimento"}
               </h2>
 
               <button
@@ -263,7 +271,7 @@ export default function Investments({
 
             <form onSubmit={save} className="form-grid">
               <label className="span2">
-                nome do investimento
+                Nome do investimento
                 <input
                   required
                   value={form.name ?? ""}
@@ -273,12 +281,12 @@ export default function Investments({
                       name: e.target.value,
                     })
                   }
-                  placeholder="Ex.: CDB liquidez diária"
+                  placeholder="Ex.: CDB com liquidez diária"
                 />
               </label>
 
               <label>
-                instituição
+                Instituição
                 <input
                   value={form.institution ?? ""}
                   onChange={(e) =>
@@ -292,7 +300,7 @@ export default function Investments({
               </label>
 
               <label>
-                tipo
+                Tipo
                 <select
                   value={form.type ?? "CDB"}
                   onChange={(e) =>
@@ -320,7 +328,7 @@ export default function Investments({
               </label>
 
               <label>
-                valor inicial
+                Valor inicial
                 <input
                   type="number"
                   min="0"
@@ -336,7 +344,7 @@ export default function Investments({
               </label>
 
               <label>
-                aporte mensal
+                Aporte mensal
                 <input
                   type="number"
                   min="0"
@@ -352,7 +360,7 @@ export default function Investments({
               </label>
 
               <label>
-                rentabilidade anual (%)
+                Rentabilidade anual (%)
                 <input
                   type="number"
                   step="0.01"
@@ -367,7 +375,7 @@ export default function Investments({
               </label>
 
               <label>
-                percentual do CDI (%)
+                Percentual do CDI (%)
                 <input
                   type="number"
                   step="0.01"
@@ -382,7 +390,7 @@ export default function Investments({
               </label>
 
               <label>
-                prazo em meses
+                Prazo em meses
                 <input
                   type="number"
                   min="0"
@@ -397,7 +405,7 @@ export default function Investments({
               </label>
 
               <label className="span2">
-                objetivo
+                Objetivo
                 <input
                   value={form.objective ?? ""}
                   onChange={(e) =>
@@ -406,7 +414,7 @@ export default function Investments({
                       objective: e.target.value,
                     })
                   }
-                  placeholder="Ex.: reserva de emergência"
+                  placeholder="Ex.: Reserva de emergência"
                 />
               </label>
 
@@ -423,14 +431,16 @@ export default function Investments({
                   onClick={() => setOpen(false)}
                   disabled={saving}
                 >
-                  cancelar
+                  Cancelar
                 </button>
 
                 <button
                   className="primary"
                   disabled={saving}
                 >
-                  {saving ? "salvando..." : "salvar investimento"}
+                  {saving
+                    ? "Salvando..."
+                    : "Salvar investimento"}
                 </button>
               </div>
             </form>
