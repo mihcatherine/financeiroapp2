@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+
 import { assertAppwriteConfig, TABLES } from "./lib_appwrite";
 import { currentUser, logout } from "./service_auth";
+
 import {
   createUserRow,
   listRowsByUser,
@@ -45,6 +47,20 @@ const defaultSettings: SettingsType = {
 };
 
 const TYPE_MARKER = "[[tipoLancamento:";
+const INSTALLMENT_DATE_MARKER = "[[primeiraParcela:";
+
+function dateToISOString(value?: string): string | null {
+  if (!value) return null;
+
+  const normalized = value.slice(0, 10);
+  const date = new Date(`${normalized}T12:00:00`);
+
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("Data inválida.");
+  }
+
+  return date.toISOString();
+}
 
 function typeToDatabase(type: TransactionType): string {
   switch (type) {
@@ -80,7 +96,7 @@ function typeFromDatabase(type: string): TransactionType {
     case "Investimento":
     case "Transferência":
     case "Pagamento de cartão":
-      return type;
+      return type as TransactionType;
 
     default:
       return "Saída";
@@ -89,21 +105,40 @@ function typeFromDatabase(type: string): TransactionType {
 
 function notesToDatabase(
   notes: string | undefined,
-  type: TransactionType
+  type: TransactionType,
+  firstInstallmentDate?: string
 ): string {
-  const cleanNotes = (notes || "").replace(
-    /\[\[tipoLancamento:(Investimento|Pagamento de cartão)\]\]\s*/g,
-    ""
-  ).trim();
+  let cleanNotes = String(notes || "");
+
+  cleanNotes = cleanNotes
+    .replace(
+      /\[\[tipoLancamento:(Investimento|Pagamento de cartão)\]\]\s*/g,
+      ""
+    )
+    .replace(
+      /\[\[primeiraParcela:\d{4}-\d{2}-\d{2}\]\]\s*/g,
+      ""
+    )
+    .trim();
+
+  const markers: string[] = [];
 
   if (
     type === "Investimento" ||
     type === "Pagamento de cartão"
   ) {
-    return `${TYPE_MARKER}${type}]]${cleanNotes ? ` ${cleanNotes}` : ""}`;
+    markers.push(`${TYPE_MARKER}${type}]]`);
   }
 
-  return cleanNotes;
+  if (firstInstallmentDate) {
+    markers.push(
+      `${INSTALLMENT_DATE_MARKER}${firstInstallmentDate.slice(0, 10)}]]`
+    );
+  }
+
+  return [...markers, cleanNotes]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function transactionTypeFromRow(row: any): TransactionType {
@@ -120,10 +155,24 @@ function transactionTypeFromRow(row: any): TransactionType {
   return typeFromDatabase(String(row.type || ""));
 }
 
+function firstInstallmentDateFromNotes(
+  notes: string | undefined
+): string | undefined {
+  const match = String(notes || "").match(
+    /\[\[primeiraParcela:(\d{4}-\d{2}-\d{2})\]\]/
+  );
+
+  return match?.[1];
+}
+
 function notesFromDatabase(notes: string | undefined): string {
   return String(notes || "")
     .replace(
       /\[\[tipoLancamento:(Investimento|Pagamento de cartão)\]\]\s*/g,
+      ""
+    )
+    .replace(
+      /\[\[primeiraParcela:\d{4}-\d{2}-\d{2}\]\]\s*/g,
       ""
     )
     .trim();
@@ -146,17 +195,23 @@ function frequencyToDatabase(
 }
 
 function recurringFromDatabase(row: any): RecurringExpense {
-  const date = row.nextDate ? new Date(row.nextDate) : null;
+  const date = row.nextDate
+    ? new Date(row.nextDate)
+    : null;
 
   return {
     id: row.$id,
-    name: row.description,
-    amount: Number(row.amount),
-    category: row.category,
-    account: row.account,
+    name: row.description || "",
+    amount: Number(row.amount || 0),
+    category: row.category || "",
+    account: row.account || "",
     frequency: frequencyFromDatabase(row.frequency),
-    nextDate: row.nextDate,
-    dueDay: date ? date.getDate() : undefined,
+    nextDate: row.nextDate
+      ? String(row.nextDate).slice(0, 10)
+      : "",
+    dueDay: date && !Number.isNaN(date.getTime())
+      ? date.getDate()
+      : undefined,
     type: "Fixa",
     active: Boolean(row.active),
   };
@@ -172,7 +227,9 @@ export default function App() {
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [recurring, setRecurring] = useState<RecurringExpense[]>([]);
-  const [settings, setSettings] = useState(defaultSettings);
+  const [settings, setSettings] = useState<SettingsType>({
+    ...defaultSettings,
+  });
 
   async function loadData(u: any) {
     const [
@@ -184,58 +241,82 @@ export default function App() {
       s,
     ] = await Promise.all([
       listRowsByUser<any>(TABLES.transactions, u.$id),
-      listRowsByUser<Card>(TABLES.cards, u.$id),
-      listRowsByUser<Investment>(TABLES.investments, u.$id),
-      listRowsByUser<Goal>(TABLES.goals, u.$id),
+      listRowsByUser<any>(TABLES.cards, u.$id),
+      listRowsByUser<any>(TABLES.investments, u.$id),
+      listRowsByUser<any>(TABLES.goals, u.$id),
       listRowsByUser<any>(RECURRING_TABLE, u.$id),
       listRowsByUser<any>(USER_SETTINGS_TABLE, u.$id),
     ]);
 
-    setTransactions(tx.map((row: any) => ({
-      id: row.$id,
-      description: row.description,
-      amount: Number(row.amount || 0),
-      type: transactionTypeFromRow(row),
-      category: row.category || "",
-      date: row.date ? String(row.date).slice(0, 10) : "",
-      paymentMethod: row.account || "Pix",
-      accountId: row.account || undefined,
-      notes: notesFromDatabase(row.notes),
-      currentInstallment: Number(row.installment || 1),
-      totalInstallments: Number(row.totalInstallments || 1),
-      cardId: row.cardId || undefined,
-    })));
+    setTransactions(
+      tx.map((row: any) => {
+        const notes = String(row.notes || "");
 
-    setCards(c.map((row: any) => ({
-      id: row.$id,
-      name: row.name,
-      limit: Number(row.limit || 0),
-      closingDay: Number(row.closingDay || 1),
-      dueDay: Number(row.dueDay || 1),
-    })));
+        return {
+          id: row.$id,
+          description: row.description || "",
+          amount: Number(row.amount || 0),
+          type: transactionTypeFromRow(row),
+          category: row.category || "",
+          date: row.date
+            ? String(row.date).slice(0, 10)
+            : "",
+          paymentMethod: row.account || "Pix",
+          accountId: row.account || undefined,
+          notes: notesFromDatabase(notes),
+          currentInstallment: Number(row.installment || 1),
+          totalInstallments: Number(row.totalInstallments || 1),
+          firstInstallmentDate:
+            firstInstallmentDateFromNotes(notes) ||
+            (row.date ? String(row.date).slice(0, 10) : undefined),
+          cardId: row.cardId || undefined,
+        };
+      })
+    );
 
-    setInvestments(inv.map((row: any) => ({
-      id: row.$id,
-      name: row.name,
-      type: row.type || "",
-      institution: "",
-      initialAmount: Number(row.initialAmount || 0),
-      monthlyContribution: Number(row.monthlyContribution || 0),
-      annualRatePct: Number(row.annualRate || 0),
-      cdiPct: Number(row.percentageCdi || 0),
-      termMonths: Number(row.projectionMonths || 0),
-      objective: "",
-    })));
+    setCards(
+      c.map((row: any) => ({
+        id: row.$id,
+        name: row.name || "",
+        limit: Number(row.limit || 0),
+        closingDay: Number(row.closingDay || 1),
+        dueDay: Number(row.dueDay || 1),
+      }))
+    );
 
-    setGoals(g.map((row: any) => ({
-      id: row.$id,
-      name: row.name,
-      targetAmount: Number(row.targetAmount || 0),
-      currentAmount: Number(row.currentAmount || 0),
-      deadline: row.deadline || undefined,
-      objective: row.category || "",
-      monthlyContribution: 0,
-    })));
+    setInvestments(
+      inv.map((row: any) => ({
+        id: row.$id,
+        name: row.name || "",
+        type: row.type || "",
+        institution: "",
+        initialAmount: Number(row.initialAmount || 0),
+        currentAmount: Number(
+          row.currentAmount ?? row.initialAmount ?? 0
+        ),
+        monthlyContribution: Number(
+          row.monthlyContribution || 0
+        ),
+        annualRatePct: Number(row.annualRate || 0),
+        cdiPct: Number(row.percentageCdi ?? 100),
+        termMonths: Number(row.projectionMonths || 0),
+        objective: "",
+      }))
+    );
+
+    setGoals(
+      g.map((row: any) => ({
+        id: row.$id,
+        name: row.name || "",
+        targetAmount: Number(row.targetAmount || 0),
+        currentAmount: Number(row.currentAmount || 0),
+        deadline: row.deadline
+          ? String(row.deadline).slice(0, 10)
+          : undefined,
+        objective: row.category || "",
+        monthlyContribution: 0,
+      }))
+    );
 
     setRecurring(r.map(recurringFromDatabase));
 
@@ -243,17 +324,39 @@ export default function App() {
       setSettings({
         ...defaultSettings,
         salaryGross: Number(s[0].salaryGross || 0),
-        inssPct: Number(s[0].inssPct ?? defaultSettings.inssPct),
-        payrollOtherDiscounts: Number(s[0].payrollOtherDiscounts || 0),
-        firstPaymentPct: Number(s[0].firstPaymentPct ?? defaultSettings.firstPaymentPct),
-        firstPaymentDay: Number(s[0].firstPaymentDay ?? defaultSettings.firstPaymentDay),
-        secondPaymentBusinessDays: Number(s[0].secondPaymentBusinessDays ?? defaultSettings.secondPaymentBusinessDays),
-        otherMonthlyIncome: Number(s[0].otherMonthlyIncome || 0),
-        variableBudget: Number(s[0].variableBudget || 0),
-        cdiAnnualPct: Number(s[0].cdiAnnualPct ?? defaultSettings.cdiAnnualPct),
+        inssPct: Number(
+          s[0].inssPct ?? defaultSettings.inssPct
+        ),
+        payrollOtherDiscounts: Number(
+          s[0].payrollOtherDiscounts || 0
+        ),
+        firstPaymentPct: Number(
+          s[0].firstPaymentPct ??
+          defaultSettings.firstPaymentPct
+        ),
+        firstPaymentDay: Number(
+          s[0].firstPaymentDay ??
+          defaultSettings.firstPaymentDay
+        ),
+        secondPaymentBusinessDays: Number(
+          s[0].secondPaymentBusinessDays ??
+          defaultSettings.secondPaymentBusinessDays
+        ),
+        otherMonthlyIncome: Number(
+          s[0].otherMonthlyIncome || 0
+        ),
+        variableBudget: Number(
+          s[0].variableBudget || 0
+        ),
+        cdiAnnualPct: Number(
+          s[0].cdiAnnualPct ??
+          defaultSettings.cdiAnnualPct
+        ),
         currency: s[0].currency || "BRL",
         id: s[0].$id,
       });
+    } else {
+      setSettings({ ...defaultSettings });
     }
   }
 
@@ -262,287 +365,397 @@ export default function App() {
       try {
         assertAppwriteConfig();
 
-        const u = await currentUser();
+        const authenticatedUser = await currentUser();
 
-        if (u) {
-          setUser(u);
-          await loadData(u);
+        if (authenticatedUser) {
+          setUser(authenticatedUser);
+          await loadData(authenticatedUser);
         }
-      } catch (e) {
-        console.error("Erro ao carregar aplicação:", e);
+      } catch (error) {
+        console.error(
+          "Erro ao carregar aplicação:",
+          error
+        );
       } finally {
         setReady(true);
       }
     })();
   }, []);
 
-  async function addTx(t: Transaction) {
-    const savedNotes = notesToDatabase(t.notes, t.type);
+  // LANÇAMENTOS
 
-    const r = await createUserRow(
+  async function addTx(transaction: Transaction) {
+    const firstDate =
+      transaction.firstInstallmentDate ||
+      transaction.date;
+
+    const savedNotes = notesToDatabase(
+      transaction.notes,
+      transaction.type,
+      firstDate
+    );
+
+    const saved = await createUserRow(
       TABLES.transactions,
       user.$id,
       {
-        description: t.description,
-        amount: Number(t.amount),
-        type: typeToDatabase(t.type),
-        category: t.category,
-        date: new Date(t.date).toISOString(),
-        account: t.paymentMethod || "Pix",
+        description: transaction.description,
+        amount: Number(transaction.amount),
+        type: typeToDatabase(transaction.type),
+        category: transaction.category || "",
+        date: dateToISOString(transaction.date),
+        account: transaction.paymentMethod || "Pix",
         notes: savedNotes,
-        installment: Number(t.currentInstallment || 1),
-        totalInstallments: Number(t.totalInstallments || 1),
+        installment: Number(
+          transaction.currentInstallment || 1
+        ),
+        totalInstallments: Number(
+          transaction.totalInstallments || 1
+        ),
         installmentId: "",
-        cardId: t.cardId || "",
+        cardId: transaction.cardId || "",
       }
     );
 
-    setTransactions((current) => [...current, {
-      id: r.$id,
-      description: t.description,
-      amount: Number(t.amount),
-      type: t.type,
-      category: t.category,
-      date: t.date,
-      paymentMethod: t.paymentMethod,
-      cardId: t.cardId,
-      totalInstallments: Number(t.totalInstallments || 1),
-      currentInstallment: 1,
-      notes: t.notes,
-    }]);
+    setTransactions((current) => [
+      ...current,
+      {
+        ...transaction,
+        id: saved.$id,
+        amount: Number(transaction.amount),
+        firstInstallmentDate: firstDate,
+      },
+    ]);
   }
 
-  async function addCard(c: Card) {
-    const r = await createUserRow(
+  async function updateTx(
+    id: string,
+    transaction: Transaction
+  ) {
+    if (!id) {
+      throw new Error(
+        "Identificador do lançamento não encontrado."
+      );
+    }
+
+    const firstDate =
+      transaction.firstInstallmentDate ||
+      transaction.date;
+
+    const payload = {
+      description: transaction.description,
+      amount: Number(transaction.amount),
+      type: typeToDatabase(transaction.type),
+      category: transaction.category || "",
+      date: dateToISOString(transaction.date),
+      account: transaction.paymentMethod || "Pix",
+      notes: notesToDatabase(
+        transaction.notes,
+        transaction.type,
+        firstDate
+      ),
+      installment: Number(
+        transaction.currentInstallment || 1
+      ),
+      totalInstallments: Number(
+        transaction.totalInstallments || 1
+      ),
+      cardId: transaction.cardId || "",
+    };
+
+    await updateRow(TABLES.transactions, id, payload);
+
+    setTransactions((current) =>
+      current.map((item) =>
+        item.id === id
+          ? {
+              ...transaction,
+              id,
+              firstInstallmentDate: firstDate,
+            }
+          : item
+      )
+    );
+  }
+
+  async function deleteTx(id: string) {
+    if (!id) {
+      throw new Error(
+        "Identificador do lançamento não encontrado."
+      );
+    }
+
+    await deleteRow(TABLES.transactions, id);
+
+    setTransactions((current) =>
+      current.filter((item) => item.id !== id)
+    );
+  }
+
+  // CARTÕES
+
+  async function addCard(card: Card) {
+    const saved = await createUserRow(
       TABLES.cards,
       user.$id,
       {
-        name: c.name,
-        brand: (c as any).brand || "",
-        limit: Number(c.limit),
-        closingDay: Number(c.closingDay),
-        dueDay: Number(c.dueDay),
+        name: card.name.trim(),
+        brand: "",
+        limit: Number(card.limit),
+        closingDay: Number(card.closingDay),
+        dueDay: Number(card.dueDay),
         currentBill: 0,
         previousBill: 0,
         active: true,
       }
     );
 
-    setCards((current) => [...current, {
-      id: r.$id,
-      name: c.name,
-      limit: Number(c.limit),
-      closingDay: Number(c.closingDay),
-      dueDay: Number(c.dueDay),
-    }]);
+    setCards((current) => [
+      ...current,
+      {
+        ...card,
+        id: saved.$id,
+      },
+    ]);
   }
 
-  async function updateCard(id: string, c: Card) {
-    if (!id) throw new Error("Identificador do cartão não encontrado.");
+  async function updateCard(id: string, card: Card) {
+    if (!id) {
+      throw new Error(
+        "Identificador do cartão não encontrado."
+      );
+    }
 
     const payload = {
-      name: c.name.trim(),
-      limit: Number(c.limit),
-      closingDay: Number(c.closingDay),
-      dueDay: Number(c.dueDay),
+      name: card.name.trim(),
+      limit: Number(card.limit),
+      closingDay: Number(card.closingDay),
+      dueDay: Number(card.dueDay),
     };
 
     await updateRow(TABLES.cards, id, payload);
 
-    setCards(current =>
-      current.map(card =>
-        card.id === id ? { ...card, ...payload } : card
+    setCards((current) =>
+      current.map((item) =>
+        item.id === id
+          ? { ...item, ...payload }
+          : item
       )
     );
   }
 
   async function deleteCard(id: string) {
-    if (!id) throw new Error("Identificador do cartão não encontrado.");
-
-    if (transactions.some(tx => tx.cardId === id)) {
+    if (!id) {
       throw new Error(
-        "Este cartão possui lançamentos vinculados. Remova ou altere esses lançamentos antes de excluir o cartão."
+        "Identificador do cartão não encontrado."
+      );
+    }
+
+    const hasTransactions = transactions.some(
+      (transaction) => transaction.cardId === id
+    );
+
+    if (hasTransactions) {
+      throw new Error(
+        "Este cartão possui lançamentos vinculados. Altere ou remova esses lançamentos antes de excluir o cartão."
       );
     }
 
     await deleteRow(TABLES.cards, id);
 
-    setCards(current =>
-      current.filter(card => card.id !== id)
+    setCards((current) =>
+      current.filter((item) => item.id !== id)
     );
   }
 
-  async function updateTx(id: string, t: Transaction) {
-    if (!id) throw new Error("Identificador do lançamento não encontrado.");
+  // INVESTIMENTOS
 
-    const payload = {
-      description: t.description,
-      amount: Number(t.amount),
-      type: typeToDatabase(t.type),
-      category: t.category,
-      date: new Date(t.date).toISOString(),
-      account: t.paymentMethod || "Pix",
-      notes: notesToDatabase(t.notes, t.type),
-      installment: Number(t.currentInstallment || 1),
-      totalInstallments: Number(t.totalInstallments || 1),
-      cardId: t.cardId || "",
-    };
-
-    await updateRow(TABLES.transactions, id, payload);
-
-    setTransactions(current =>
-      current.map(tx =>
-        tx.id === id
-          ? { ...t, id, amount: Number(t.amount) }
-          : tx
-      )
+  async function addInv(investment: Investment) {
+    const initialAmount = Number(
+      investment.initialAmount || 0
     );
-  }
 
-  async function addInv(i: Investment) {
-    const r = await createUserRow(
+    const saved = await createUserRow(
       TABLES.investments,
       user.$id,
       {
-        name: i.name,
-        type: i.type,
-        initialAmount: Number(i.initialAmount || 0),
-        currentAmount: Number(i.initialAmount || 0),
-        monthlyContribution: Number(i.monthlyContribution || 0),
-        annualRate: Number(i.annualRatePct || 0),
-        percentageCdi: Number(i.cdiPct || 0),
-        projectionMonths: Number(i.termMonths || 0),
+        name: investment.name.trim(),
+        type: investment.type,
+        initialAmount,
+        currentAmount: initialAmount,
+        monthlyContribution: Number(
+          investment.monthlyContribution || 0
+        ),
+        annualRate: Number(
+          investment.annualRatePct || 0
+        ),
+        percentageCdi: Number(
+          investment.cdiPct ?? 100
+        ),
+        projectionMonths: Number(
+          investment.termMonths || 0
+        ),
         goalAmount: 0,
       }
     );
 
-    setInvestments((current) => [...current, {
-      id: r.$id,
-      name: i.name,
-      institution: "",
-      type: i.type,
-      initialAmount: Number(i.initialAmount || 0),
-      monthlyContribution: Number(i.monthlyContribution || 0),
-      annualRatePct: Number(i.annualRatePct || 0),
-      cdiPct: Number(i.cdiPct || 0),
-      termMonths: Number(i.termMonths || 0),
-      objective: i.objective,
-    }]);
+    setInvestments((current) => [
+      ...current,
+      {
+        ...investment,
+        id: saved.$id,
+        initialAmount,
+        currentAmount: initialAmount,
+      },
+    ]);
   }
 
-  async function updateInvestment(id: string, i: Investment) {
-    if (!id) throw new Error("Identificador do investimento não encontrado.");
+  async function updateInvestment(
+    id: string,
+    investment: Investment
+  ) {
+    if (!id) {
+      throw new Error(
+        "Identificador do investimento não encontrado."
+      );
+    }
 
     const payload = {
-      name: i.name.trim(),
-      type: i.type,
-      initialAmount: Number(i.initialAmount || 0),
-      monthlyContribution: Number(i.monthlyContribution || 0),
-      annualRate: Number(i.annualRatePct || 0),
-      percentageCdi: Number(i.cdiPct || 0),
-      projectionMonths: Number(i.termMonths || 0),
+      name: investment.name.trim(),
+      type: investment.type,
+      initialAmount: Number(
+        investment.initialAmount || 0
+      ),
+      monthlyContribution: Number(
+        investment.monthlyContribution || 0
+      ),
+      annualRate: Number(
+        investment.annualRatePct || 0
+      ),
+      percentageCdi: Number(
+        investment.cdiPct ?? 100
+      ),
+      projectionMonths: Number(
+        investment.termMonths || 0
+      ),
     };
 
-    await updateRow(TABLES.investments, id, payload);
+    await updateRow(
+      TABLES.investments,
+      id,
+      payload
+    );
 
-    setInvestments(current =>
-      current.map(item =>
-        item.id === id ? { ...i, id } : item
+    setInvestments((current) =>
+      current.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...investment,
+              ...payload,
+              id,
+              currentAmount: item.currentAmount,
+            }
+          : item
       )
     );
   }
 
   async function deleteInvestment(id: string) {
-    if (!id) throw new Error("Identificador do investimento não encontrado.");
+    if (!id) {
+      throw new Error(
+        "Identificador do investimento não encontrado."
+      );
+    }
 
     await deleteRow(TABLES.investments, id);
 
-    setInvestments(current =>
-      current.filter(item => item.id !== id)
+    setInvestments((current) =>
+      current.filter((item) => item.id !== id)
     );
   }
 
-  async function addGoal(g: Goal) {
-    const r = await createUserRow(
+  // METAS
+
+  async function addGoal(goal: Goal) {
+    const saved = await createUserRow(
       TABLES.goals,
       user.$id,
       {
-        name: g.name,
-        targetAmount: Number(g.targetAmount),
-        currentAmount: Number(g.currentAmount),
-        deadline: g.deadline
-          ? new Date(g.deadline).toISOString()
-          : null,
-        category: g.objective || "",
+        name: goal.name.trim(),
+        targetAmount: Number(goal.targetAmount),
+        currentAmount: Number(goal.currentAmount),
+        deadline: dateToISOString(goal.deadline),
+        category: goal.objective || "",
         active: true,
       }
     );
 
-    setGoals((current) => [...current, {
-      id: r.$id,
-      name: g.name,
-      targetAmount: Number(g.targetAmount),
-      currentAmount: Number(g.currentAmount),
-      deadline: g.deadline,
-      objective: g.objective,
-      monthlyContribution: 0,
-    }]);
+    setGoals((current) => [
+      ...current,
+      {
+        ...goal,
+        id: saved.$id,
+      },
+    ]);
   }
 
-  async function updateGoal(id: string, g: Goal) {
+  async function updateGoal(id: string, goal: Goal) {
     if (!id) {
-      throw new Error("Identificador da meta não encontrado.");
+      throw new Error(
+        "Identificador da meta não encontrado."
+      );
     }
 
     const payload = {
-      name: g.name,
-      targetAmount: Number(g.targetAmount),
-      currentAmount: Number(g.currentAmount),
-      deadline: g.deadline
-        ? new Date(g.deadline).toISOString()
-        : null,
-      category: g.objective || "",
+      name: goal.name.trim(),
+      targetAmount: Number(goal.targetAmount),
+      currentAmount: Number(goal.currentAmount),
+      deadline: dateToISOString(goal.deadline),
+      category: goal.objective || "",
     };
 
     await updateRow(TABLES.goals, id, payload);
 
     setGoals((current) =>
-      current.map((goal) =>
-        goal.id === id
+      current.map((item) =>
+        item.id === id
           ? {
+              ...item,
               ...goal,
-              name: g.name,
-              targetAmount: Number(g.targetAmount),
-              currentAmount: Number(g.currentAmount),
-              deadline: g.deadline,
-              objective: g.objective || "",
-              monthlyContribution: 0,
+              ...payload,
+              id,
+              deadline: goal.deadline,
             }
-          : goal
+          : item
       )
     );
   }
 
   async function deleteGoal(id: string) {
     if (!id) {
-      throw new Error("Identificador da meta não encontrado.");
+      throw new Error(
+        "Identificador da meta não encontrado."
+      );
     }
 
     await deleteRow(TABLES.goals, id);
 
     setGoals((current) =>
-      current.filter((goal) => goal.id !== id)
+      current.filter((item) => item.id !== id)
     );
   }
+
+  // DESPESAS RECORRENTES
 
   async function addRecurring(item: RecurringExpense) {
     const payload = {
       description: item.name.trim(),
       amount: Number(item.amount),
-      category: item.category,
+      category: item.category || "",
       account: item.account.trim(),
       frequency: frequencyToDatabase(item.frequency),
-      nextDate: item.nextDate,
+      nextDate: dateToISOString(item.nextDate),
       active: item.active,
     };
 
@@ -570,71 +783,116 @@ export default function App() {
     ]);
   }
 
-  async function updateRecurring(id: string, item: RecurringExpense) {
-    if (!id) throw new Error("Identificador da despesa não encontrado.");
+  async function updateRecurring(
+    id: string,
+    item: RecurringExpense
+  ) {
+    if (!id) {
+      throw new Error(
+        "Identificador da despesa não encontrado."
+      );
+    }
 
     const payload = {
       description: item.name.trim(),
       amount: Number(item.amount),
-      category: item.category,
+      category: item.category || "",
       account: item.account.trim(),
       frequency: frequencyToDatabase(item.frequency),
-      nextDate: item.nextDate,
+      nextDate: dateToISOString(item.nextDate),
       active: item.active,
     };
 
-    await updateRow(RECURRING_TABLE, id, payload);
+    if (!payload.description) {
+      throw new Error("Informe o nome da despesa.");
+    }
 
-    setRecurring(current =>
-      current.map(row =>
-        row.id === id ? { ...item, id } : row
+    if (!payload.account) {
+      throw new Error("Informe a conta vinculada.");
+    }
+
+    if (!payload.nextDate) {
+      throw new Error("Informe o próximo vencimento.");
+    }
+
+    await updateRow(
+      RECURRING_TABLE,
+      id,
+      payload
+    );
+
+    setRecurring((current) =>
+      current.map((row) =>
+        row.id === id
+          ? {
+              ...item,
+              id,
+            }
+          : row
       )
     );
   }
 
   async function deleteRecurring(id: string) {
-    if (!id) throw new Error("Identificador da despesa não encontrado.");
+    if (!id) {
+      throw new Error(
+        "Identificador da despesa não encontrado."
+      );
+    }
 
     await deleteRow(RECURRING_TABLE, id);
 
-    setRecurring(current =>
-      current.filter(row => row.id !== id)
+    setRecurring((current) =>
+      current.filter((item) => item.id !== id)
     );
   }
 
-  async function saveSettings(s: SettingsType) {
+  // CONFIGURAÇÕES
+
+  async function saveSettings(value: SettingsType) {
     const payload = {
-      salaryGross: Number(s.salaryGross) || 0,
-      inssPct: Number(s.inssPct) || 0,
-      payrollOtherDiscounts: Number(s.payrollOtherDiscounts) || 0,
-      firstPaymentPct: Number(s.firstPaymentPct) || 0,
-      firstPaymentDay: Number(s.firstPaymentDay) || 0,
-      secondPaymentBusinessDays: Number(s.secondPaymentBusinessDays) || 0,
-      otherMonthlyIncome: Number(s.otherMonthlyIncome) || 0,
-      variableBudget: Number(s.variableBudget) || 0,
-      cdiAnnualPct: Number(s.cdiAnnualPct) || 0,
-      currency: s.currency || "BRL",
+      salaryGross: Number(value.salaryGross) || 0,
+      inssPct: Number(value.inssPct) || 0,
+      payrollOtherDiscounts:
+        Number(value.payrollOtherDiscounts) || 0,
+      firstPaymentPct:
+        Number(value.firstPaymentPct) || 0,
+      firstPaymentDay:
+        Number(value.firstPaymentDay) || 0,
+      secondPaymentBusinessDays:
+        Number(value.secondPaymentBusinessDays) || 0,
+      otherMonthlyIncome:
+        Number(value.otherMonthlyIncome) || 0,
+      variableBudget:
+        Number(value.variableBudget) || 0,
+      cdiAnnualPct:
+        Number(value.cdiAnnualPct) || 0,
+      currency: value.currency || "BRL",
     };
 
-    const existing = settings.id;
     let saved: any;
 
-    if (existing) {
-      saved = await updateRow(USER_SETTINGS_TABLE, existing, payload);
+    if (settings.id) {
+      saved = await updateRow(
+        USER_SETTINGS_TABLE,
+        settings.id,
+        payload
+      );
     } else {
-      saved = await createUserRow(USER_SETTINGS_TABLE, user.$id, payload);
+      saved = await createUserRow(
+        USER_SETTINGS_TABLE,
+        user.$id,
+        payload
+      );
     }
 
-    setSettings({ ...payload, id: saved.$id });
+    setSettings({
+      ...payload,
+      id: saved.$id,
+    });
   }
 
-  async function deleteTx(id: string) {
-    await deleteRow(TABLES.transactions, id);
-
-    setTransactions((current) =>
-      current.filter((t) => t.id !== id)
-    );
-  }
+  // ESTADOS DE CARREGAMENTO E AUTENTICAÇÃO
 
   if (!ready) {
     return (
@@ -650,18 +908,16 @@ export default function App() {
     return (
       <Auth
         onSuccess={async () => {
-          const u = await currentUser();
+          const authenticatedUser = await currentUser();
 
-          if (u) {
-            setUser(u);
-            await loadData(u);
+          if (authenticatedUser) {
+            setUser(authenticatedUser);
+            await loadData(authenticatedUser);
           }
         }}
       />
     );
   }
-
-  let content: any;
 
   const props = {
     transactions,
@@ -671,6 +927,8 @@ export default function App() {
     recurring,
     settings,
   };
+
+  let content: any = null;
 
   if (page === "dashboard") {
     content = <Dashboard {...props} />;
