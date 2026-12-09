@@ -23,9 +23,12 @@ import type {
   Card,
   Goal,
   Investment,
+  RecurringExpense,
   Settings,
   Transaction,
 } from "./domain_types";
+
+type PeriodMode = "month" | "year";
 
 export default function Dashboard({
   transactions,
@@ -33,64 +36,204 @@ export default function Dashboard({
   goals,
   investments,
   settings,
+  recurring = [],
 }: {
   transactions: Transaction[];
   cards: Card[];
   goals: Goal[];
   investments: Investment[];
   settings: Settings;
+  recurring?: RecurringExpense[];
 }) {
   const now = new Date();
 
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
+  const [periodMode, setPeriodMode] = useState<PeriodMode>("month");
 
-  const m = metrics(transactions, cards, settings, year, month);
+  const monthsOfYear = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, index) => {
+        const selectedMonth = index + 1;
+
+        return metrics(
+          transactions,
+          cards,
+          settings,
+          year,
+          selectedMonth,
+          recurring
+        );
+      }),
+    [transactions, cards, settings, year, recurring]
+  );
+
+  const monthlyMetrics = useMemo(
+    () =>
+      metrics(
+        transactions,
+        cards,
+        settings,
+        year,
+        month,
+        recurring
+      ),
+    [transactions, cards, settings, year, month, recurring]
+  );
+
+  const m = useMemo(() => {
+    if (periodMode === "month") {
+      return monthlyMetrics;
+    }
+
+    const income = monthsOfYear.reduce(
+      (total, item) => total + item.income,
+      0
+    );
+
+    const projectedIncome = monthsOfYear.reduce(
+      (total, item) => total + item.projectedIncome,
+      0
+    );
+
+    const expenses = monthsOfYear.reduce(
+      (total, item) => total + item.expenses,
+      0
+    );
+
+    const recurringExpenses = monthsOfYear.reduce(
+      (total, item) => total + item.recurringExpenses,
+      0
+    );
+
+    const investments = monthsOfYear.reduce(
+      (total, item) => total + item.investments,
+      0
+    );
+
+    const cardSpend = monthsOfYear.reduce(
+      (total, item) => total + item.cardSpend,
+      0
+    );
+
+    const available = income - expenses - investments;
+
+    return {
+      income,
+      projectedIncome,
+      expenses,
+      recurringExpenses,
+      investments,
+      saved: Math.max(0, available),
+      available,
+      cardSpend,
+      totalLimit: monthlyMetrics.totalLimit,
+      usedLimit: monthlyMetrics.usedLimit,
+      availableLimit: monthlyMetrics.availableLimit,
+    };
+  }, [periodMode, monthlyMetrics, monthsOfYear]);
+
+  const selectedTransactions = useMemo(() => {
+    if (periodMode === "month") {
+      return monthlyTransactions(transactions, year, month);
+    }
+
+    return Array.from({ length: 12 }, (_, index) =>
+      monthlyTransactions(transactions, year, index + 1)
+    ).flat();
+  }, [transactions, year, month, periodMode]);
 
   const categories = useMemo(
     () =>
       Object.entries(
-        monthlyTransactions(transactions, year, month)
-          .filter((t) => t.type === "Saída")
-          .reduce<Record<string, number>>((a, t) => {
-            a[t.category] =
-              (a[t.category] || 0) + installmentAmount(t);
-            return a;
+        selectedTransactions
+          .filter((transaction) => transaction.type === "Saída")
+          .reduce<Record<string, number>>((accumulator, transaction) => {
+            accumulator[transaction.category] =
+              (accumulator[transaction.category] || 0) +
+              installmentAmount(transaction);
+
+            return accumulator;
           }, {})
-      ).map(([name, value]) => ({ name, value })),
-    [transactions, year, month]
+      )
+        .map(([name, value]) => ({ name, value }))
+        .sort((a, b) => b.value - a.value),
+    [selectedTransactions]
   );
 
-  const months = useMemo(
-    () =>
-      Array.from({ length: 6 }, (_, i) => {
-        const d = new Date(year, month - 1 - i, 1);
-        const mm = d.getMonth() + 1;
-        const yy = d.getFullYear();
+  const evolution = useMemo(() => {
+    if (periodMode === "year") {
+      return monthsOfYear.map((item, index) => ({
+        name: monthName(index + 1).slice(0, 3),
+        renda: item.income,
+        gastos: item.expenses,
+        investimentos: item.investments,
+      }));
+    }
 
-        const x = metrics(
-          transactions,
-          cards,
-          settings,
-          yy,
-          mm
-        );
+    return Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(year, month - 1 - index, 1);
+      const selectedMonth = date.getMonth() + 1;
+      const selectedYear = date.getFullYear();
 
-        return {
-          name: `${String(mm).padStart(2, "0")}/${String(yy).slice(-2)}`,
-          renda: x.income,
-          gastos: x.expenses,
-          investimentos: x.investments,
-        };
-      }).reverse(),
-    [transactions, cards, settings, year, month]
-  );
+      const item = metrics(
+        transactions,
+        cards,
+        settings,
+        selectedYear,
+        selectedMonth,
+        recurring
+      );
+
+      return {
+        name: `${String(selectedMonth).padStart(2, "0")}/${String(
+          selectedYear
+        ).slice(-2)}`,
+        renda: item.income,
+        gastos: item.expenses,
+        investimentos: item.investments,
+      };
+    }).reverse();
+  }, [
+    periodMode,
+    monthsOfYear,
+    transactions,
+    cards,
+    settings,
+    year,
+    month,
+    recurring,
+  ]);
 
   const investedPatrimony =
-    investments.reduce((a, i) => a + i.initialAmount, 0) +
+    investments.reduce(
+      (total, investment) =>
+        total + Number(investment.initialAmount || 0),
+      0
+    ) +
     transactions
-      .filter((t) => t.type === "Investimento")
-      .reduce((a, t) => a + t.amount, 0);
+      .filter((transaction) => transaction.type === "Investimento")
+      .reduce(
+        (total, transaction) =>
+          total + Number(transaction.amount || 0),
+        0
+      );
+
+  const periodLabel =
+    periodMode === "month"
+      ? `${monthName(month)} de ${year}`
+      : `Ano de ${year}`;
+
+  const incomeLabel =
+    periodMode === "month" ? "Renda recebida" : "Renda recebida no ano";
+
+  const expenseLabel =
+    periodMode === "month" ? "Gastos no mês" : "Gastos no ano";
+
+  const investmentLabel =
+    periodMode === "month"
+      ? "Investido no mês"
+      : "Investido no ano";
 
   return (
     <div className="dashboard-page">
@@ -100,35 +243,60 @@ export default function Dashboard({
             SUA VIDA FINANCEIRA
           </span>
           <h1>Visão geral</h1>
-          <p>Acompanhe seu dinheiro e seus objetivos em um só lugar.</p>
+          <p>
+            Acompanhe seu dinheiro e seus objetivos em um só lugar.
+          </p>
         </div>
 
         <div className="dashboard-filters">
           <label>
-            <span>Mês</span>
+            <span>Visualização</span>
             <select
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
+              value={periodMode}
+              onChange={(event) =>
+                setPeriodMode(event.target.value as PeriodMode)
+              }
             >
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((value) => (
-                <option key={value} value={value}>
-                  {monthName(value)}
-                </option>
-              ))}
+              <option value="month">Mensal</option>
+              <option value="year">Anual</option>
             </select>
           </label>
+
+          {periodMode === "month" && (
+            <label>
+              <span>Mês</span>
+              <select
+                value={month}
+                onChange={(event) =>
+                  setMonth(Number(event.target.value))
+                }
+              >
+                {Array.from({ length: 12 }, (_, index) => index + 1).map(
+                  (value) => (
+                    <option key={value} value={value}>
+                      {monthName(value)}
+                    </option>
+                  )
+                )}
+              </select>
+            </label>
+          )}
 
           <label>
             <span>Ano</span>
             <select
               value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
+              onChange={(event) =>
+                setYear(Number(event.target.value))
+              }
             >
-              {Array.from({ length: 11 }, (_, i) => 2025 + i).map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
+              {Array.from({ length: 11 }, (_, index) => 2025 + index).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                )
+              )}
             </select>
           </label>
         </div>
@@ -137,14 +305,18 @@ export default function Dashboard({
       <section className="dashboard-welcome">
         <div>
           <span className="dashboard-eyebrow">RESUMO DO PERÍODO</span>
-          <h2>{monthName(month)} de {year}</h2>
-          <p>Pequenas escolhas constroem grandes conquistas.</p>
+          <h2>{periodLabel}</h2>
+          <p>
+            Pequenas escolhas constroem grandes conquistas.
+          </p>
         </div>
 
         <div className="dashboard-welcome-balance">
-          <span>Saldo disponível</span>
+          <span>Saldo real do período</span>
           <strong>{brl(m.available)}</strong>
-          <small>Resultado do período selecionado</small>
+          <small>
+            Entradas recebidas menos despesas e investimentos lançados
+          </small>
         </div>
       </section>
 
@@ -157,16 +329,49 @@ export default function Dashboard({
         </div>
 
         <div className="kpi-grid dashboard-kpis">
-          <Kpi label="Saldo disponível" value={brl(m.available)} />
-          <Kpi label="Renda no mês" value={brl(m.income)} />
-          <Kpi label="Gastos no mês" value={brl(m.expenses)} />
-          <Kpi label="Investido no mês" value={brl(m.investments)} />
-          <Kpi label="Limite disponível" value={brl(m.availableLimit)} />
-          <Kpi label="Fatura / Cartão" value={brl(m.cardSpend)} />
-          <Kpi label="Patrimônio investido" value={brl(investedPatrimony)} />
           <Kpi
-            label="% poupado"
-            value={pct(m.income ? m.saved / m.income : 0)}
+            label="Saldo real"
+            value={brl(m.available)}
+          />
+
+          <Kpi
+            label={incomeLabel}
+            value={brl(m.income)}
+          />
+
+          <Kpi
+            label="Renda prevista"
+            value={brl(m.projectedIncome)}
+          />
+
+          <Kpi
+            label={expenseLabel}
+            value={brl(m.expenses)}
+          />
+
+          <Kpi
+            label={investmentLabel}
+            value={brl(m.investments)}
+          />
+
+          <Kpi
+            label="Limite disponível"
+            value={brl(m.availableLimit)}
+          />
+
+          <Kpi
+            label="Gastos no cartão"
+            value={brl(m.cardSpend)}
+          />
+
+          <Kpi
+            label="Patrimônio investido"
+            value={brl(investedPatrimony)}
+          />
+
+          <Kpi
+            label="% da renda poupada"
+            value={pct(m.income > 0 ? m.saved / m.income : 0)}
           />
         </div>
       </section>
@@ -174,11 +379,14 @@ export default function Dashboard({
       <section className="dashboard-section">
         <div className="dashboard-section-heading">
           <div>
-            <span className="dashboard-eyebrow">ANÁLISE FINANCEIRA</span>
+            <span className="dashboard-eyebrow">
+              ANÁLISE FINANCEIRA
+            </span>
             <h2>Movimentação do dinheiro</h2>
           </div>
+
           <span className="dashboard-period-tag">
-            {monthName(month)} / {year}
+            {periodLabel}
           </span>
         </div>
 
@@ -186,35 +394,50 @@ export default function Dashboard({
           <section className="panel dashboard-panel">
             <div className="dashboard-panel-heading">
               <div>
-                <h2>Evolução mensal</h2>
-                <p>Comparativo de renda, gastos e investimentos</p>
+                <h2>
+                  {periodMode === "month"
+                    ? "Evolução mensal"
+                    : "Evolução do ano"}
+                </h2>
+                <p>
+                  Comparativo de renda recebida, gastos e investimentos
+                </p>
               </div>
+
               <span className="dashboard-panel-icon">01</span>
             </div>
 
             <div className="chart dashboard-chart">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
-                  data={months}
-                  margin={{ top: 12, right: 12, left: 0, bottom: 4 }}
+                  data={evolution}
+                  margin={{
+                    top: 12,
+                    right: 12,
+                    left: 0,
+                    bottom: 4,
+                  }}
                 >
                   <CartesianGrid
                     stroke="#e9e8df"
                     strokeDasharray="3 5"
                     vertical={false}
                   />
+
                   <XAxis
                     dataKey="name"
                     tick={{ fill: "#7d8175", fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                   />
+
                   <YAxis
                     tick={{ fill: "#7d8175", fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                     width={55}
                   />
+
                   <Tooltip
                     formatter={(value: any) => brl(Number(value))}
                     contentStyle={{
@@ -223,15 +446,17 @@ export default function Dashboard({
                       background: "#fffdf8",
                     }}
                   />
+
                   <Line
                     type="monotone"
                     dataKey="renda"
-                    name="Renda"
+                    name="Renda recebida"
                     stroke="#526c4c"
                     strokeWidth={3}
                     dot={{ r: 3, fill: "#526c4c" }}
                     activeDot={{ r: 5 }}
                   />
+
                   <Line
                     type="monotone"
                     dataKey="gastos"
@@ -241,6 +466,7 @@ export default function Dashboard({
                     dot={{ r: 3, fill: "#c39a57" }}
                     activeDot={{ r: 5 }}
                   />
+
                   <Line
                     type="monotone"
                     dataKey="investimentos"
@@ -255,9 +481,15 @@ export default function Dashboard({
             </div>
 
             <div className="dashboard-legend">
-              <span><i className="legend-income" /> Renda</span>
-              <span><i className="legend-expenses" /> Gastos</span>
-              <span><i className="legend-investments" /> Investimentos</span>
+              <span>
+                <i className="legend-income" /> Renda
+              </span>
+              <span>
+                <i className="legend-expenses" /> Gastos
+              </span>
+              <span>
+                <i className="legend-investments" /> Investimentos
+              </span>
             </div>
           </section>
 
@@ -267,6 +499,7 @@ export default function Dashboard({
                 <h2>Gastos por categoria</h2>
                 <p>Distribuição das despesas no período</p>
               </div>
+
               <span className="dashboard-panel-icon">02</span>
             </div>
 
@@ -274,13 +507,19 @@ export default function Dashboard({
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={categories}
-                  margin={{ top: 12, right: 10, left: 0, bottom: 35 }}
+                  margin={{
+                    top: 12,
+                    right: 10,
+                    left: 0,
+                    bottom: 35,
+                  }}
                 >
                   <CartesianGrid
                     stroke="#e9e8df"
                     strokeDasharray="3 5"
                     vertical={false}
                   />
+
                   <XAxis
                     dataKey="name"
                     angle={-25}
@@ -291,12 +530,14 @@ export default function Dashboard({
                     axisLine={false}
                     tickLine={false}
                   />
+
                   <YAxis
                     tick={{ fill: "#7d8175", fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                     width={55}
                   />
+
                   <Tooltip
                     formatter={(value: any) => brl(Number(value))}
                     contentStyle={{
@@ -305,6 +546,7 @@ export default function Dashboard({
                       background: "#fffdf8",
                     }}
                   />
+
                   <Bar
                     dataKey="value"
                     name="Despesas"
@@ -332,29 +574,35 @@ export default function Dashboard({
             <div className="dashboard-panel-heading">
               <div>
                 <h2>Metas financeiras</h2>
-                <p>Acompanhe o progresso das suas conquistas</p>
+                <p>
+                  Acompanhe o progresso das suas conquistas
+                </p>
               </div>
+
               <span className="dashboard-panel-icon">03</span>
             </div>
 
-            {goals.slice(0, 4).map((g) => {
-              const progress = g.targetAmount
+            {goals.slice(0, 4).map((goal) => {
+              const progress = goal.targetAmount
                 ? Math.min(
                     100,
-                    Math.max(0, (g.currentAmount / g.targetAmount) * 100)
+                    Math.max(
+                      0,
+                      (goal.currentAmount / goal.targetAmount) * 100
+                    )
                   )
                 : 0;
 
               return (
-                <div className="dashboard-goal" key={g.id}>
+                <div className="dashboard-goal" key={goal.id}>
                   <div className="dashboard-goal-info">
-                    <strong>{g.name}</strong>
+                    <strong>{goal.name}</strong>
                     <span>{progress.toFixed(0)}%</span>
                   </div>
 
                   <div className="dashboard-goal-values">
-                    <span>{brl(g.currentAmount)}</span>
-                    <span>Meta: {brl(g.targetAmount)}</span>
+                    <span>{brl(goal.currentAmount)}</span>
+                    <span>Meta: {brl(goal.targetAmount)}</span>
                   </div>
 
                   <div className="progress dashboard-progress">
@@ -366,7 +614,9 @@ export default function Dashboard({
 
             {goals.length === 0 && (
               <div className="dashboard-empty">
-                <span>Suas conquistas começam com um objetivo.</span>
+                <span>
+                  Suas conquistas começam com um objetivo.
+                </span>
                 <p>Nenhuma meta cadastrada.</p>
               </div>
             )}
@@ -376,26 +626,33 @@ export default function Dashboard({
             <div className="dashboard-panel-heading">
               <div>
                 <h2>Resumo do período</h2>
-                <p>Indicadores do seu planejamento</p>
+                <p>
+                  Indicadores do seu planejamento financeiro
+                </p>
               </div>
+
               <span className="dashboard-panel-icon">04</span>
             </div>
 
             <div className="dashboard-summary">
               <div>
-                <span>Despesas fixas</span>
-                <strong>{brl(0)}</strong>
+                <span>Despesas fixas previstas</span>
+                <strong>{brl(m.recurringExpenses)}</strong>
               </div>
 
               <div>
-                <span>Valor guardado</span>
+                <span>Valor poupado</span>
                 <strong>{brl(m.saved)}</strong>
               </div>
 
               <div>
                 <span>Comprometimento da renda</span>
                 <strong>
-                  {pct(m.income ? m.expenses / m.income : 0)}
+                  {pct(
+                    m.income > 0
+                      ? m.expenses / m.income
+                      : 0
+                  )}
                 </strong>
               </div>
 
