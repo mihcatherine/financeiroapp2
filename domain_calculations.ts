@@ -27,16 +27,14 @@ function monthIndex(date: Date): number {
  */
 export function installmentAmount(transaction: Transaction): number {
   const total = Math.max(1, Number(transaction.totalInstallments || 1));
+  const amount = Number(transaction.amount || 0);
 
-  return total > 1
-    ? Number(transaction.amount || 0) / total
-    : Number(transaction.amount || 0);
+  return total > 1 ? amount / total : amount;
 }
 
 /**
  * Retorna as transações que impactam o mês selecionado.
  * Compras parceladas são distribuídas a partir da data da primeira parcela.
- * Transferências e pagamentos de cartão não são tratados como despesas novas.
  */
 export function monthlyTransactions(
   transactions: Transaction[],
@@ -76,17 +74,13 @@ export function monthlyTransactions(
     const firstIndex = monthIndex(firstDate);
     const lastIndex = firstIndex + total - 1;
 
-    return (
-      targetIndex >= firstIndex &&
-      targetIndex <= lastIndex
-    );
+    return targetIndex >= firstIndex && targetIndex <= lastIndex;
   });
 }
 
 /**
- * Valor total comprometido no limite de um cartão.
- * Para compras parceladas, considera o valor total da compra,
- * e não apenas a parcela do mês.
+ * Valor total comprometido no limite do cartão.
+ * Compras parceladas comprometem o valor total da compra.
  */
 export function cardCommittedAmount(
   transactions: Transaction[],
@@ -120,9 +114,8 @@ export function cardCommittedAmount(
 }
 
 /**
- * Converte despesas recorrentes para uma estimativa mensal.
- * Isso serve para mostrar compromissos previstos, sem duplicá-los
- * nas despesas efetivamente lançadas.
+ * Converte despesas recorrentes em uma estimativa mensal.
+ * Não são descontadas do saldo real.
  */
 export function recurringMonthlyAmount(
   item: RecurringExpense
@@ -146,13 +139,24 @@ export function recurringMonthlyAmount(
 
 /**
  * Calcula os indicadores financeiros do mês.
+ *
+ * Renda real:
+ * considera somente lançamentos do tipo Entrada.
+ *
+ * Renda prevista:
+ * considera o salário líquido estimado nas configurações
+ * e outras rendas mensais previstas.
+ *
+ * Despesas recorrentes:
+ * aparecem como previsão e não são descontadas do saldo real.
  */
 export function metrics(
   transactions: Transaction[],
   cards: Card[],
   settings: Settings,
   year: number,
-  month: number
+  month: number,
+  recurring: RecurringExpense[] = []
 ) {
   const monthTransactions = monthlyTransactions(
     transactions,
@@ -160,30 +164,21 @@ export function metrics(
     month
   );
 
-  const incomeTransactions = monthTransactions.filter(
-    (transaction) => transaction.type === "Entrada"
-  );
+  // Renda efetivamente recebida
+  const income = monthTransactions
+    .filter((transaction) => transaction.type === "Entrada")
+    .reduce(
+      (total, transaction) =>
+        total + Number(transaction.amount || 0),
+      0
+    );
 
-  const registeredIncome = incomeTransactions.reduce(
-    (total, transaction) =>
-      total + Number(transaction.amount || 0),
-    0
-  );
-
-  /*
-   * Se houver entradas cadastradas no mês, elas são a fonte de renda.
-   * Caso contrário, usamos o salário líquido estimado nas configurações.
-   * Isso evita somar o salário duas vezes quando ele já foi lançado.
-   */
-  const estimatedSalary =
+  // Renda prevista nas configurações
+  const projectedIncome =
     estimateNetSalary(settings) +
     Number(settings.otherMonthlyIncome || 0);
 
-  const income =
-    incomeTransactions.length > 0
-      ? registeredIncome
-      : estimatedSalary;
-
+  // Despesas efetivamente lançadas
   const expenses = monthTransactions
     .filter((transaction) => transaction.type === "Saída")
     .reduce(
@@ -192,6 +187,7 @@ export function metrics(
       0
     );
 
+  // Investimentos efetivamente lançados
   const investments = monthTransactions
     .filter(
       (transaction) => transaction.type === "Investimento"
@@ -202,6 +198,7 @@ export function metrics(
       0
     );
 
+  // Gastos realizados no cartão no mês selecionado
   const cardSpend = monthTransactions
     .filter(
       (transaction) =>
@@ -214,6 +211,25 @@ export function metrics(
       0
     );
 
+  // Previsão de despesas recorrentes do mês selecionado
+  const periodEnd = new Date(year, month, 0, 23, 59, 59);
+
+  const recurringExpenses = recurring.reduce(
+    (total, item) => {
+      if (!item.active) return total;
+
+      const nextDate = validDate(item.nextDate);
+
+      if (nextDate && nextDate > periodEnd) {
+        return total;
+      }
+
+      return total + recurringMonthlyAmount(item);
+    },
+    0
+  );
+
+  // Limites dos cartões
   const totalLimit = cards.reduce(
     (total, card) =>
       total + Number(card.limit || 0),
@@ -229,11 +245,14 @@ export function metrics(
     0
   );
 
+  // Saldo calculado exclusivamente com movimentações reais
   const available = income - expenses - investments;
 
   return {
     income,
+    projectedIncome,
     expenses,
+    recurringExpenses,
     investments,
     saved: Math.max(0, available),
     available,
@@ -260,10 +279,10 @@ export function goalProgress(goal: Goal): number {
  * Projeção bruta de investimento.
  *
  * Se a taxa anual informada for maior que zero, ela será utilizada.
- * Caso contrário, a projeção utilizará o CDI configurado
- * multiplicado pelo percentual do CDI do investimento.
+ * Caso contrário, utiliza o CDI configurado multiplicado
+ * pelo percentual do CDI do investimento.
  *
- * A projeção não desconta IR, IOF ou taxas.
+ * Não desconta IR, IOF ou taxas.
  */
 export function estimateInvestment(
   investment: Investment,
