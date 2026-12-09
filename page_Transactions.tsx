@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+
 import type {
   Card,
   Transaction,
   TransactionType,
 } from "./domain_types";
-import { brl } from "./lib_format";
+
+import { brl, monthName } from "./lib_format";
 
 type Props = {
   transactions: Transaction[];
@@ -14,13 +16,22 @@ type Props = {
   onDelete: (id: string) => Promise<void>;
 };
 
+function localDate(): string {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
 function emptyForm(): Partial<Transaction> {
   return {
     description: "",
     amount: 0,
     type: "Saída",
     category: "",
-    date: new Date().toISOString().slice(0, 10),
+    date: localDate(),
     paymentMethod: "Pix",
     cardId: undefined,
     currentInstallment: 1,
@@ -28,6 +39,70 @@ function emptyForm(): Partial<Transaction> {
     notes: "",
   };
 }
+
+/**
+ * Calcula o mês da primeira fatura.
+ *
+ * Compra após o fechamento: próxima fatura.
+ * Compra até o fechamento: fatura do mês da compra.
+ */
+function getFirstInvoiceDate(
+  purchaseDate: string,
+  card?: Card
+): string {
+  if (!purchaseDate) return "";
+
+  const date = new Date(`${purchaseDate}T12:00:00`);
+
+  if (Number.isNaN(date.getTime())) return purchaseDate;
+
+  const closingDay = Number(card?.closingDay || 1);
+
+  if (date.getDate() > closingDay) {
+    date.setMonth(date.getMonth() + 1);
+  }
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+
+  return `${year}-${month}-01`;
+}
+
+/**
+ * Avança um mês a partir de uma data.
+ */
+function addMonths(dateString: string, amount: number): Date {
+  const date = new Date(`${dateString}T12:00:00`);
+
+  return new Date(
+    date.getFullYear(),
+    date.getMonth() + amount,
+    1
+  );
+}
+
+function formatInvoiceMonth(date: Date): string {
+  const month = monthName(date.getMonth() + 1);
+  const year = date.getFullYear();
+
+  return `${month.charAt(0).toUpperCase()}${month.slice(1)}/${year}`;
+}
+
+function isCardPurchase(transaction: Partial<Transaction>): boolean {
+  return (
+    transaction.type === "Saída" &&
+    transaction.paymentMethod === "Cartão de crédito"
+  );
+}
+
+type DisplayRow = {
+  transaction: Transaction;
+  installmentNumber: number;
+  installmentTotal: number;
+  amount: number;
+  invoiceDate: Date | null;
+  key: string;
+};
 
 export default function Transactions({
   transactions,
@@ -41,6 +116,25 @@ export default function Transactions({
   const [form, setForm] = useState<Partial<Transaction>>(emptyForm());
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const selectedCard = cards.find(
+    (card) => card.id === form.cardId
+  );
+
+  const firstInvoiceDate =
+    isCardPurchase(form)
+      ? getFirstInvoiceDate(form.date || "", selectedCard)
+      : form.date || "";
+
+  const installmentCount = Math.max(
+    1,
+    Math.floor(Number(form.totalInstallments || 1))
+  );
+
+  const previewInstallmentAmount =
+    installmentCount > 0
+      ? Number(form.amount || 0) / installmentCount
+      : 0;
 
   function startAdd() {
     setEditingId(null);
@@ -56,7 +150,16 @@ export default function Transactions({
     setOpen(true);
   }
 
-  async function save(e: FormEvent) {
+  function closeModal() {
+    if (saving) return;
+
+    setOpen(false);
+    setEditingId(null);
+    setForm(emptyForm());
+    setError("");
+  }
+
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
 
@@ -65,7 +168,7 @@ export default function Transactions({
       return;
     }
 
-    if (Number(form.amount) <= 0) {
+    if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {
       setError("Informe um valor maior que zero.");
       return;
     }
@@ -75,13 +178,30 @@ export default function Transactions({
       return;
     }
 
-    if (
-      form.paymentMethod === "Cartão de crédito" &&
-      !form.cardId
-    ) {
+    if (isCardPurchase(form) && !form.cardId) {
       setError("Selecione o cartão utilizado.");
       return;
     }
+
+    if (
+      isCardPurchase(form) &&
+      (
+        !Number.isInteger(Number(form.totalInstallments)) ||
+        Number(form.totalInstallments) < 1 ||
+        Number(form.totalInstallments) > 120
+      )
+    ) {
+      setError("Informe uma quantidade de parcelas entre 1 e 120.");
+      return;
+    }
+
+    const total = isCardPurchase(form)
+      ? Number(form.totalInstallments || 1)
+      : 1;
+
+    const automaticFirstDate = isCardPurchase(form)
+      ? getFirstInvoiceDate(form.date, selectedCard)
+      : form.date;
 
     const transaction: Transaction = {
       id: editingId || undefined,
@@ -91,11 +211,10 @@ export default function Transactions({
       category: form.category || "",
       date: form.date,
       paymentMethod: form.paymentMethod || "Pix",
-      cardId: form.cardId,
-      currentInstallment: Number(form.currentInstallment || 1),
-      totalInstallments: Number(form.totalInstallments || 1),
-      firstInstallmentDate:
-        form.firstInstallmentDate || form.date,
+      cardId: isCardPurchase(form) ? form.cardId : undefined,
+      currentInstallment: 1,
+      totalInstallments: total,
+      firstInstallmentDate: automaticFirstDate,
       notes: form.notes || "",
     };
 
@@ -109,6 +228,9 @@ export default function Transactions({
       }
 
       setOpen(false);
+      setEditingId(null);
+      setForm(emptyForm());
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error
@@ -124,7 +246,7 @@ export default function Transactions({
     if (!transaction.id) return;
 
     const confirmed = window.confirm(
-      `Deseja excluir o lançamento "${transaction.description}"?`
+      `Deseja excluir "${transaction.description}" e todas as parcelas programadas?`
     );
 
     if (!confirmed) return;
@@ -142,10 +264,84 @@ export default function Transactions({
     }
   }
 
-  const orderedTransactions = [...transactions].sort(
-    (a, b) =>
-      new Date(b.date).getTime() - new Date(a.date).getTime()
-  );
+  /**
+   * Cria linhas visuais para cada parcela.
+   * Continua existindo apenas uma compra original no banco de dados.
+   */
+  const displayRows = useMemo(() => {
+    const rows: DisplayRow[] = [];
+
+    transactions.forEach((transaction) => {
+      const total = Math.max(
+        1,
+        Number(transaction.totalInstallments || 1)
+      );
+
+      const cardPurchase =
+        transaction.type === "Saída" &&
+        transaction.paymentMethod === "Cartão de crédito";
+
+      if (cardPurchase && total > 1) {
+        const firstDate =
+          transaction.firstInstallmentDate ||
+          transaction.date;
+
+        const firstInvoice = new Date(
+          `${firstDate.slice(0, 10)}T12:00:00`
+        );
+
+        if (Number.isNaN(firstInvoice.getTime())) return;
+
+        for (let index = 0; index < total; index++) {
+          const invoiceDate = addMonths(firstDate, index);
+
+          rows.push({
+            transaction,
+            installmentNumber: index + 1,
+            installmentTotal: total,
+            amount: Number(transaction.amount || 0) / total,
+            invoiceDate,
+            key: `${transaction.id}-${index + 1}`,
+          });
+        }
+      } else {
+        let invoiceDate: Date | null = null;
+
+        if (cardPurchase) {
+          const date =
+            transaction.firstInstallmentDate ||
+            transaction.date;
+
+          invoiceDate = new Date(`${date.slice(0, 10)}T12:00:00`);
+
+          if (Number.isNaN(invoiceDate.getTime())) {
+            invoiceDate = null;
+          }
+        }
+
+        rows.push({
+          transaction,
+          installmentNumber: 1,
+          installmentTotal: 1,
+          amount: Number(transaction.amount || 0),
+          invoiceDate,
+          key: transaction.id || transaction.description,
+        });
+      }
+    });
+
+    return rows.sort((a, b) => {
+      const dateA =
+        a.invoiceDate ||
+        new Date(`${a.transaction.date}T12:00:00`);
+
+      const dateB =
+        b.invoiceDate ||
+        new Date(`${b.transaction.date}T12:00:00`);
+
+      return dateB.getTime() - dateA.getTime();
+    });
+  }, [transactions]);
 
   return (
     <div>
@@ -157,7 +353,11 @@ export default function Transactions({
           </p>
         </div>
 
-        <button className="primary" onClick={startAdd}>
+        <button
+          type="button"
+          className="primary"
+          onClick={startAdd}
+        >
           + Novo lançamento
         </button>
       </header>
@@ -174,7 +374,7 @@ export default function Transactions({
             <tr>
               <th>Descrição</th>
               <th>Categoria</th>
-              <th>Data</th>
+              <th>Fatura / data</th>
               <th>Tipo</th>
               <th>Valor</th>
               <th>Ações</th>
@@ -182,38 +382,74 @@ export default function Transactions({
           </thead>
 
           <tbody>
-            {orderedTransactions.map((transaction) => (
-              <tr key={transaction.id}>
-                <td>{transaction.description}</td>
-                <td>{transaction.category || "—"}</td>
-                <td>
-                  {transaction.date
-                    ? new Date(
-                        `${transaction.date.slice(0, 10)}T12:00:00`
-                      ).toLocaleDateString("pt-BR")
-                    : "—"}
-                </td>
-                <td>{transaction.type}</td>
-                <td>{brl(Number(transaction.amount || 0))}</td>
-                <td>
-                  <div className="modal-actions">
-                    <button
-                      className="secondary"
-                      onClick={() => startEdit(transaction)}
-                    >
-                      Editar
-                    </button>
+            {displayRows.map((row) => {
+              const transaction = row.transaction;
 
-                    <button
-                      className="secondary"
-                      onClick={() => remove(transaction)}
-                    >
-                      Excluir
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+              const cardPurchase =
+                transaction.type === "Saída" &&
+                transaction.paymentMethod === "Cartão de crédito";
+
+              return (
+                <tr key={row.key}>
+                  <td>
+                    {transaction.description}
+
+                    {cardPurchase && row.installmentTotal > 1 && (
+                      <div>
+                        <small>
+                          Parcela {row.installmentNumber}/
+                          {row.installmentTotal}
+                        </small>
+                      </div>
+                    )}
+
+                    {cardPurchase && (
+                      <div>
+                        <small>Cartão de crédito</small>
+                      </div>
+                    )}
+                  </td>
+
+                  <td>{transaction.category || "—"}</td>
+
+                  <td>
+                    {cardPurchase && row.invoiceDate
+                      ? formatInvoiceMonth(row.invoiceDate)
+                      : transaction.date
+                        ? new Date(
+                            `${transaction.date.slice(0, 10)}T12:00:00`
+                          ).toLocaleDateString("pt-BR")
+                        : "—"}
+                  </td>
+
+                  <td>{transaction.type}</td>
+
+                  <td>
+                    {brl(row.amount)}
+                  </td>
+
+                  <td>
+                    <div className="modal-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => startEdit(transaction)}
+                      >
+                        Editar
+                      </button>
+
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => remove(transaction)}
+                      >
+                        Excluir
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -234,7 +470,7 @@ export default function Transactions({
 
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={closeModal}
                 disabled={saving}
               >
                 ×
@@ -258,7 +494,7 @@ export default function Transactions({
               </label>
 
               <label>
-                Valor
+                Valor total da compra
                 <input
                   type="number"
                   min="0.01"
@@ -275,7 +511,7 @@ export default function Transactions({
               </label>
 
               <label>
-                Data
+                Data da compra
                 <input
                   type="date"
                   required
@@ -297,6 +533,7 @@ export default function Transactions({
                     setForm({
                       ...form,
                       type: e.target.value as TransactionType,
+                      totalInstallments: 1,
                     })
                   }
                 >
@@ -336,6 +573,10 @@ export default function Transactions({
                         e.target.value === "Cartão de crédito"
                           ? form.cardId
                           : undefined,
+                      totalInstallments:
+                        e.target.value === "Cartão de crédito"
+                          ? form.totalInstallments || 1
+                          : 1,
                     })
                   }
                 >
@@ -352,68 +593,92 @@ export default function Transactions({
                 </select>
               </label>
 
-              {form.paymentMethod === "Cartão de crédito" && (
-                <label>
-                  Cartão utilizado
-                  <select
-                    required
-                    value={form.cardId ?? ""}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        cardId: e.target.value || undefined,
-                      })
-                    }
-                  >
-                    <option value="">Selecione um cartão</option>
-
-                    {cards.map((card) => (
-                      <option
-                        key={card.id}
-                        value={card.id}
-                      >
-                        {card.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              <label>
-                Número de parcelas
-                <input
-                  type="number"
-                  min="1"
-                  value={form.totalInstallments ?? 1}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      totalInstallments: Number(e.target.value),
-                    })
-                  }
-                />
-              </label>
-
-              {form.type === "Saída" &&
-                form.paymentMethod === "Cartão de crédito" && (
+              {isCardPurchase(form) && (
+                <>
                   <label>
-                    Data da primeira parcela
-                    <input
-                      type="date"
-                      value={
-                        form.firstInstallmentDate ||
-                        form.date ||
-                        ""
-                      }
+                    Cartão utilizado
+                    <select
+                      required
+                      value={form.cardId ?? ""}
                       onChange={(e) =>
                         setForm({
                           ...form,
-                          firstInstallmentDate: e.target.value,
+                          cardId: e.target.value || undefined,
+                        })
+                      }
+                    >
+                      <option value="">Selecione um cartão</option>
+
+                      {cards.map((card) => (
+                        <option
+                          key={card.id}
+                          value={card.id}
+                        >
+                          {card.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    Número de parcelas
+                    <input
+                      type="number"
+                      min="1"
+                      max="120"
+                      step="1"
+                      value={form.totalInstallments ?? 1}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          totalInstallments: Number(e.target.value),
                         })
                       }
                     />
                   </label>
-                )}
+
+                  <div className="summary-box span2">
+                    <div>
+                      <span>Valor de cada parcela</span>
+                      <b>{brl(previewInstallmentAmount)}</b>
+                    </div>
+
+                    <div>
+                      <span>Primeira fatura</span>
+                      <b>
+                        {firstInvoiceDate
+                          ? formatInvoiceMonth(
+                              new Date(`${firstInvoiceDate}T12:00:00`)
+                            )
+                          : "Selecione a data"}
+                      </b>
+                    </div>
+
+                    <div>
+                      <span>Última fatura</span>
+                      <b>
+                        {firstInvoiceDate
+                          ? formatInvoiceMonth(
+                              addMonths(
+                                firstInvoiceDate,
+                                installmentCount - 1
+                              )
+                            )
+                          : "—"}
+                      </b>
+                    </div>
+                  </div>
+
+                  <p className="span2">
+                    <small>
+                      As parcelas serão distribuídas automaticamente
+                      conforme o dia de fechamento do cartão.
+                      A compra será salva uma única vez e as parcelas
+                      aparecerão nos respectivos meses.
+                    </small>
+                  </p>
+                </>
+              )}
 
               <label className="span2">
                 Observações
@@ -439,13 +704,14 @@ export default function Transactions({
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => setOpen(false)}
+                  onClick={closeModal}
                   disabled={saving}
                 >
                   Cancelar
                 </button>
 
                 <button
+                  type="submit"
                   className="primary"
                   disabled={saving}
                 >
