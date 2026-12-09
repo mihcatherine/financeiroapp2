@@ -1,10 +1,18 @@
-import { useState, type FormEvent } from "react";
-import type { Card } from "./domain_types";
-import { brl } from "./lib_format";
+import { useMemo, useState, type FormEvent } from "react";
+
+import type { Card, Transaction } from "./domain_types";
+
+import { brl, monthName } from "./lib_format";
+
+import {
+  cardCommittedAmount,
+  installmentAmount,
+  monthlyTransactions,
+} from "./domain_calculations";
 
 type Props = {
   cards: Card[];
-  transactions: any[];
+  transactions: Transaction[];
   onAdd: (card: Card) => Promise<void>;
   onUpdate: (id: string, card: Card) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -30,6 +38,20 @@ export default function Cards({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  const currentMonthTransactions = useMemo(
+    () =>
+      monthlyTransactions(
+        transactions,
+        currentYear,
+        currentMonth
+      ),
+    [transactions, currentYear, currentMonth]
+  );
+
   function startAdd() {
     setEditingId(null);
     setForm(blank());
@@ -44,21 +66,58 @@ export default function Cards({
     setOpen(true);
   }
 
-  async function save(e: FormEvent) {
+  function closeModal() {
+    if (saving) return;
+
+    setOpen(false);
+    setEditingId(null);
+    setForm(blank());
+    setError("");
+  }
+
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
 
-    if (!form.name?.trim() || Number(form.limit) < 0) {
-      setError("Confira o nome e o limite do cartão.");
+    const name = form.name?.trim() || "";
+    const limit = Number(form.limit);
+    const closingDay = Number(form.closingDay);
+    const dueDay = Number(form.dueDay);
+
+    if (!name) {
+      setError("Informe o nome do cartão.");
+      return;
+    }
+
+    if (!Number.isFinite(limit) || limit < 0) {
+      setError("Informe um limite válido.");
+      return;
+    }
+
+    if (
+      !Number.isInteger(closingDay) ||
+      closingDay < 1 ||
+      closingDay > 31
+    ) {
+      setError("O dia de fechamento deve estar entre 1 e 31.");
+      return;
+    }
+
+    if (
+      !Number.isInteger(dueDay) ||
+      dueDay < 1 ||
+      dueDay > 31
+    ) {
+      setError("O dia de vencimento deve estar entre 1 e 31.");
       return;
     }
 
     const value: Card = {
       id: editingId || undefined,
-      name: form.name.trim(),
-      limit: Number(form.limit || 0),
-      closingDay: Number(form.closingDay || 1),
-      dueDay: Number(form.dueDay || 1),
+      name,
+      limit,
+      closingDay,
+      dueDay,
     };
 
     setSaving(true);
@@ -71,6 +130,9 @@ export default function Cards({
       }
 
       setOpen(false);
+      setEditingId(null);
+      setForm(blank());
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error
@@ -83,12 +145,13 @@ export default function Cards({
   }
 
   async function remove(card: Card) {
-    if (
-      !card.id ||
-      !window.confirm(`Deseja excluir o cartão "${card.name}"?`)
-    ) {
-      return;
-    }
+    if (!card.id) return;
+
+    const confirmed = window.confirm(
+      `Deseja excluir o cartão "${card.name}"?`
+    );
+
+    if (!confirmed) return;
 
     setError("");
 
@@ -111,7 +174,11 @@ export default function Cards({
           <p>Limite, fatura e parcelas sob controle.</p>
         </div>
 
-        <button className="primary" onClick={startAdd}>
+        <button
+          type="button"
+          className="primary"
+          onClick={startAdd}
+        >
           + Adicionar cartão
         </button>
       </header>
@@ -123,45 +190,99 @@ export default function Cards({
       )}
 
       <div className="card-grid">
-        {cards.map((c) => {
-          const used = transactions
+        {cards.map((card) => {
+          const committed = card.id
+            ? cardCommittedAmount(transactions, card.id)
+            : 0;
+
+          const available = Math.max(
+            0,
+            Number(card.limit || 0) - committed
+          );
+
+          const currentBill = currentMonthTransactions
             .filter(
-              (t) => t.cardId === c.id && t.type === "Saída"
+              (transaction) =>
+                transaction.type === "Saída" &&
+                transaction.cardId === card.id
             )
             .reduce(
-              (a, t) =>
-                a + t.amount / (t.totalInstallments || 1),
+              (total, transaction) =>
+                total + installmentAmount(transaction),
               0
             );
 
+          const usagePercentage =
+            card.limit > 0
+              ? Math.min(100, (committed / card.limit) * 100)
+              : 0;
+
           return (
-            <section className="credit-card" key={c.id}>
+            <section
+              className="credit-card"
+              key={card.id || card.name}
+            >
               <div className="credit-top">
-                <span>{c.name}</span>
+                <span>{card.name}</span>
                 <span>••••</span>
               </div>
 
               <div>
                 <small>Limite disponível</small>
-                <strong>{brl(Math.max(0, c.limit - used))}</strong>
+                <strong>{brl(available)}</strong>
               </div>
 
               <div className="credit-foot">
-                <span>Fatura: {brl(used)}</span>
-                <span>Vence dia {c.dueDay}</span>
+                <span>
+                  Fatura do mês: {brl(currentBill)}
+                </span>
+
+                <span>
+                  Vence dia {card.dueDay}
+                </span>
+              </div>
+
+              <div className="dashboard-summary">
+                <div>
+                  <span>Limite total</span>
+                  <strong>{brl(card.limit)}</strong>
+                </div>
+
+                <div>
+                  <span>Total comprometido</span>
+                  <strong>{brl(committed)}</strong>
+                </div>
+
+                <div>
+                  <span>Fechamento</span>
+                  <strong>Dia {card.closingDay}</strong>
+                </div>
+              </div>
+
+              <div
+                className="progress"
+                aria-label={`Limite comprometido: ${usagePercentage.toFixed(0)}%`}
+              >
+                <i
+                  style={{
+                    width: `${usagePercentage}%`,
+                  }}
+                />
               </div>
 
               <div className="modal-actions">
                 <button
+                  type="button"
                   className="secondary"
-                  onClick={() => startEdit(c)}
+                  onClick={() => startEdit(card)}
                 >
                   Editar
                 </button>
 
                 <button
+                  type="button"
                   className="secondary"
-                  onClick={() => remove(c)}
+                  onClick={() => remove(card)}
                 >
                   Excluir
                 </button>
@@ -185,8 +306,9 @@ export default function Cards({
 
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={closeModal}
                 disabled={saving}
+                aria-label="Fechar"
               >
                 ×
               </button>
@@ -230,6 +352,7 @@ export default function Cards({
                   type="number"
                   min="1"
                   max="31"
+                  step="1"
                   required
                   value={form.closingDay ?? 1}
                   onChange={(e) =>
@@ -247,6 +370,7 @@ export default function Cards({
                   type="number"
                   min="1"
                   max="31"
+                  step="1"
                   required
                   value={form.dueDay ?? 10}
                   onChange={(e) =>
@@ -268,13 +392,14 @@ export default function Cards({
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => setOpen(false)}
+                  onClick={closeModal}
                   disabled={saving}
                 >
                   Cancelar
                 </button>
 
                 <button
+                  type="submit"
                   className="primary"
                   disabled={saving}
                 >
