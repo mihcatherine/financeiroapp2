@@ -26,7 +26,11 @@ function monthIndex(date: Date): number {
  * O valor armazenado na transação representa a compra total.
  */
 export function installmentAmount(transaction: Transaction): number {
-  const total = Math.max(1, Number(transaction.totalInstallments || 1));
+  const total = Math.max(
+    1,
+    Math.floor(Number(transaction.totalInstallments || 1))
+  );
+
   const amount = Number(transaction.amount || 0);
 
   return total > 1 ? amount / total : amount;
@@ -34,7 +38,10 @@ export function installmentAmount(transaction: Transaction): number {
 
 /**
  * Retorna as transações que impactam o mês selecionado.
- * Compras parceladas são distribuídas a partir da data da primeira parcela.
+ *
+ * Compras no cartão utilizam a data da primeira fatura.
+ * Compras parceladas são distribuídas pelos meses seguintes.
+ * Entradas e investimentos utilizam a data efetiva do lançamento.
  */
 export function monthlyTransactions(
   transactions: Transaction[],
@@ -58,29 +65,37 @@ export function monthlyTransactions(
 
     const total = Math.max(
       1,
-      Number(transaction.totalInstallments || 1)
+      Math.floor(Number(transaction.totalInstallments || 1))
     );
 
-    if (total === 1) {
-      return isSameMonth(transaction.date, year, month);
+    const isCreditCard =
+      transaction.paymentMethod === "Cartão de crédito";
+
+    // Compras no crédito, inclusive à vista, usam a primeira fatura.
+    // Outras compras parceladas usam a data da primeira parcela.
+    if (isCreditCard || total > 1) {
+      const firstDate =
+        validDate(transaction.firstInstallmentDate) ||
+        validDate(transaction.date);
+
+      if (!firstDate) return false;
+
+      const firstIndex = monthIndex(firstDate);
+      const lastIndex = firstIndex + total - 1;
+
+      return (
+        targetIndex >= firstIndex &&
+        targetIndex <= lastIndex
+      );
     }
 
-    const firstDate =
-      validDate(transaction.firstInstallmentDate) ||
-      validDate(transaction.date);
-
-    if (!firstDate) return false;
-
-    const firstIndex = monthIndex(firstDate);
-    const lastIndex = firstIndex + total - 1;
-
-    return targetIndex >= firstIndex && targetIndex <= lastIndex;
+    return isSameMonth(transaction.date, year, month);
   });
 }
 
 /**
  * Valor total comprometido no limite do cartão.
- * Compras parceladas comprometem o valor total da compra.
+ * Considera o valor integral das compras parceladas.
  */
 export function cardCommittedAmount(
   transactions: Transaction[],
@@ -141,14 +156,13 @@ export function recurringMonthlyAmount(
  * Calcula os indicadores financeiros do mês.
  *
  * Renda real:
- * considera somente lançamentos do tipo Entrada.
+ * somente lançamentos do tipo Entrada.
  *
  * Renda prevista:
- * considera o salário líquido estimado nas configurações
- * e outras rendas mensais previstas.
+ * salário líquido estimado e outras rendas previstas.
  *
  * Despesas recorrentes:
- * aparecem como previsão e não são descontadas do saldo real.
+ * são previsões e não são descontadas do saldo real.
  */
 export function metrics(
   transactions: Transaction[],
@@ -198,7 +212,7 @@ export function metrics(
       0
     );
 
-  // Gastos realizados no cartão no mês selecionado
+  // Gastos no cartão referentes à fatura do mês
   const cardSpend = monthTransactions
     .filter(
       (transaction) =>
@@ -211,7 +225,7 @@ export function metrics(
       0
     );
 
-  // Previsão de despesas recorrentes do mês selecionado
+  // Previsão de despesas recorrentes
   const periodEnd = new Date(year, month, 0, 23, 59, 59);
 
   const recurringExpenses = recurring.reduce(
@@ -245,7 +259,7 @@ export function metrics(
     0
   );
 
-  // Saldo calculado exclusivamente com movimentações reais
+  // Saldo real: entradas menos despesas e investimentos.
   const available = income - expenses - investments;
 
   return {
