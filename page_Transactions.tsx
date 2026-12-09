@@ -68,11 +68,8 @@ function getFirstInvoiceDate(
   return `${year}-${month}-01`;
 }
 
-/**
- * Avança um mês a partir de uma data.
- */
 function addMonths(dateString: string, amount: number): Date {
-  const date = new Date(`${dateString}T12:00:00`);
+  const date = new Date(`${dateString.slice(0, 10)}T12:00:00`);
 
   return new Date(
     date.getFullYear(),
@@ -93,6 +90,14 @@ function isCardPurchase(transaction: Partial<Transaction>): boolean {
     transaction.type === "Saída" &&
     transaction.paymentMethod === "Cartão de crédito"
   );
+}
+
+function isCardPayment(transaction: Partial<Transaction>): boolean {
+  return transaction.type === "Pagamento de cartão";
+}
+
+function requiresCard(transaction: Partial<Transaction>): boolean {
+  return isCardPurchase(transaction) || isCardPayment(transaction);
 }
 
 type DisplayRow = {
@@ -121,10 +126,9 @@ export default function Transactions({
     (card) => card.id === form.cardId
   );
 
-  const firstInvoiceDate =
-    isCardPurchase(form)
-      ? getFirstInvoiceDate(form.date || "", selectedCard)
-      : form.date || "";
+  const firstInvoiceDate = isCardPurchase(form)
+    ? getFirstInvoiceDate(form.date || "", selectedCard)
+    : form.date || "";
 
   const installmentCount = Math.max(
     1,
@@ -132,9 +136,7 @@ export default function Transactions({
   );
 
   const previewInstallmentAmount =
-    installmentCount > 0
-      ? Number(form.amount || 0) / installmentCount
-      : 0;
+    Number(form.amount || 0) / installmentCount;
 
   function startAdd() {
     setEditingId(null);
@@ -168,7 +170,10 @@ export default function Transactions({
       return;
     }
 
-    if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {
+    if (
+      !Number.isFinite(Number(form.amount)) ||
+      Number(form.amount) <= 0
+    ) {
       setError("Informe um valor maior que zero.");
       return;
     }
@@ -178,8 +183,8 @@ export default function Transactions({
       return;
     }
 
-    if (isCardPurchase(form) && !form.cardId) {
-      setError("Selecione o cartão utilizado.");
+    if (requiresCard(form) && !form.cardId) {
+      setError("Selecione o cartão correspondente.");
       return;
     }
 
@@ -211,7 +216,11 @@ export default function Transactions({
       category: form.category || "",
       date: form.date,
       paymentMethod: form.paymentMethod || "Pix",
-      cardId: isCardPurchase(form) ? form.cardId : undefined,
+
+      // Compras no crédito e pagamentos de fatura
+      // precisam manter o vínculo com o cartão.
+      cardId: requiresCard(form) ? form.cardId : undefined,
+
       currentInstallment: 1,
       totalInstallments: total,
       firstInstallmentDate: automaticFirstDate,
@@ -266,7 +275,7 @@ export default function Transactions({
 
   /**
    * Cria linhas visuais para cada parcela.
-   * Continua existindo apenas uma compra original no banco de dados.
+   * A compra original continua sendo um único registro no banco.
    */
   const displayRows = useMemo(() => {
     const rows: DisplayRow[] = [];
@@ -283,8 +292,7 @@ export default function Transactions({
 
       if (cardPurchase && total > 1) {
         const firstDate =
-          transaction.firstInstallmentDate ||
-          transaction.date;
+          transaction.firstInstallmentDate || transaction.date;
 
         const firstInvoice = new Date(
           `${firstDate.slice(0, 10)}T12:00:00`
@@ -309,10 +317,11 @@ export default function Transactions({
 
         if (cardPurchase) {
           const date =
-            transaction.firstInstallmentDate ||
-            transaction.date;
+            transaction.firstInstallmentDate || transaction.date;
 
-          invoiceDate = new Date(`${date.slice(0, 10)}T12:00:00`);
+          invoiceDate = new Date(
+            `${date.slice(0, 10)}T12:00:00`
+          );
 
           if (Number.isNaN(invoiceDate.getTime())) {
             invoiceDate = null;
@@ -385,9 +394,12 @@ export default function Transactions({
             {displayRows.map((row) => {
               const transaction = row.transaction;
 
-              const cardPurchase =
-                transaction.type === "Saída" &&
-                transaction.paymentMethod === "Cartão de crédito";
+              const cardPurchase = isCardPurchase(transaction);
+              const cardPayment = isCardPayment(transaction);
+
+              const linkedCard = cards.find(
+                (card) => card.id === transaction.cardId
+              );
 
               return (
                 <tr key={row.key}>
@@ -405,7 +417,19 @@ export default function Transactions({
 
                     {cardPurchase && (
                       <div>
-                        <small>Cartão de crédito</small>
+                        <small>
+                          Cartão de crédito
+                          {linkedCard ? ` · ${linkedCard.name}` : ""}
+                        </small>
+                      </div>
+                    )}
+
+                    {cardPayment && (
+                      <div>
+                        <small>
+                          Fatura paga
+                          {linkedCard ? ` · ${linkedCard.name}` : ""}
+                        </small>
                       </div>
                     )}
                   </td>
@@ -424,9 +448,7 @@ export default function Transactions({
 
                   <td>{transaction.type}</td>
 
-                  <td>
-                    {brl(row.amount)}
-                  </td>
+                  <td>{brl(row.amount)}</td>
 
                   <td>
                     <div className="modal-actions">
@@ -494,7 +516,7 @@ export default function Transactions({
               </label>
 
               <label>
-                Valor total da compra
+                Valor total
                 <input
                   type="number"
                   min="0.01"
@@ -511,7 +533,7 @@ export default function Transactions({
               </label>
 
               <label>
-                Data da compra
+                Data do lançamento
                 <input
                   type="date"
                   required
@@ -529,13 +551,23 @@ export default function Transactions({
                 Tipo de lançamento
                 <select
                   value={form.type ?? "Saída"}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextType = e.target.value as TransactionType;
+
+                    const keepCard =
+                      nextType === "Pagamento de cartão" ||
+                      (
+                        nextType === "Saída" &&
+                        form.paymentMethod === "Cartão de crédito"
+                      );
+
                     setForm({
                       ...form,
-                      type: e.target.value as TransactionType,
+                      type: nextType,
                       totalInstallments: 1,
-                    })
-                  }
+                      cardId: keepCard ? form.cardId : undefined,
+                    });
+                  }}
                 >
                   <option value="Entrada">Entrada</option>
                   <option value="Saída">Saída</option>
@@ -565,20 +597,25 @@ export default function Transactions({
                 Forma de pagamento
                 <select
                   value={form.paymentMethod ?? "Pix"}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextMethod =
+                      e.target.value as Transaction["paymentMethod"];
+
                     setForm({
                       ...form,
-                      paymentMethod: e.target.value as Transaction["paymentMethod"],
+                      paymentMethod: nextMethod,
                       cardId:
-                        e.target.value === "Cartão de crédito"
+                        nextMethod === "Cartão de crédito" ||
+                        isCardPayment(form)
                           ? form.cardId
                           : undefined,
                       totalInstallments:
-                        e.target.value === "Cartão de crédito"
+                        nextMethod === "Cartão de crédito" &&
+                        form.type === "Saída"
                           ? form.totalInstallments || 1
                           : 1,
-                    })
-                  }
+                    });
+                  }}
                 >
                   <option value="Cartão de crédito">
                     Cartão de crédito
@@ -587,39 +624,41 @@ export default function Transactions({
                   <option value="Pix">Pix</option>
                   <option value="Boleto">Boleto</option>
                   <option value="Dinheiro">Dinheiro</option>
-                  <option value="Transferência">
-                    Transferência
-                  </option>
+                  <option value="Transferência">Transferência</option>
                 </select>
               </label>
 
+              {requiresCard(form) && (
+                <label>
+                  {isCardPayment(form)
+                    ? "Cartão cuja fatura foi paga"
+                    : "Cartão utilizado"}
+                  <select
+                    required
+                    value={form.cardId ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        cardId: e.target.value || undefined,
+                      })
+                    }
+                  >
+                    <option value="">Selecione um cartão</option>
+
+                    {cards.map((card) => (
+                      <option
+                        key={card.id}
+                        value={card.id}
+                      >
+                        {card.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
               {isCardPurchase(form) && (
                 <>
-                  <label>
-                    Cartão utilizado
-                    <select
-                      required
-                      value={form.cardId ?? ""}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          cardId: e.target.value || undefined,
-                        })
-                      }
-                    >
-                      <option value="">Selecione um cartão</option>
-
-                      {cards.map((card) => (
-                        <option
-                          key={card.id}
-                          value={card.id}
-                        >
-                          {card.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
                   <label>
                     Número de parcelas
                     <input
@@ -678,6 +717,16 @@ export default function Transactions({
                     </small>
                   </p>
                 </>
+              )}
+
+              {isCardPayment(form) && (
+                <p className="span2">
+                  <small>
+                    Este lançamento registra o pagamento da fatura
+                    do cartão selecionado. Ele não cria uma nova
+                    compra nem gera parcelas.
+                  </small>
+                </p>
               )}
 
               <label className="span2">
