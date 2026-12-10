@@ -7,7 +7,7 @@ import type {
   Transaction,
 } from "./domain_types";
 
-import { isSameMonth, estimateNetSalary } from "./lib_format";
+import { estimateNetSalary, isSameMonth } from "./lib_format";
 
 function validDate(value?: string): Date | null {
   if (!value) return null;
@@ -28,7 +28,7 @@ function monthIndex(date: Date): number {
 export function installmentAmount(transaction: Transaction): number {
   const total = Math.max(
     1,
-    Math.floor(Number(transaction.totalInstallments || 1))
+    Math.floor(Number(transaction.totalInstallments || 1)),
   );
 
   const amount = Number(transaction.amount || 0);
@@ -46,7 +46,7 @@ export function installmentAmount(transaction: Transaction): number {
 export function monthlyTransactions(
   transactions: Transaction[],
   year: number,
-  month: number
+  month: number,
 ): Transaction[] {
   const target = new Date(year, month - 1, 1);
   const targetIndex = monthIndex(target);
@@ -65,7 +65,7 @@ export function monthlyTransactions(
 
     const total = Math.max(
       1,
-      Math.floor(Number(transaction.totalInstallments || 1))
+      Math.floor(Number(transaction.totalInstallments || 1)),
     );
 
     const isCreditCard =
@@ -83,10 +83,7 @@ export function monthlyTransactions(
       const firstIndex = monthIndex(firstDate);
       const lastIndex = firstIndex + total - 1;
 
-      return (
-        targetIndex >= firstIndex &&
-        targetIndex <= lastIndex
-      );
+      return targetIndex >= firstIndex && targetIndex <= lastIndex;
     }
 
     return isSameMonth(transaction.date, year, month);
@@ -99,30 +96,30 @@ export function monthlyTransactions(
  */
 export function cardCommittedAmount(
   transactions: Transaction[],
-  cardId: string
+  cardId: string,
 ): number {
   const purchases = transactions
     .filter(
       (transaction) =>
         transaction.type === "Saída" &&
-        transaction.cardId === cardId
+        transaction.cardId === cardId,
     )
     .reduce(
       (total, transaction) =>
         total + Number(transaction.amount || 0),
-      0
+      0,
     );
 
   const payments = transactions
     .filter(
       (transaction) =>
         transaction.type === "Pagamento de cartão" &&
-        transaction.cardId === cardId
+        transaction.cardId === cardId,
     )
     .reduce(
       (total, transaction) =>
         total + Number(transaction.amount || 0),
-      0
+      0,
     );
 
   return Math.max(0, purchases - payments);
@@ -133,7 +130,7 @@ export function cardCommittedAmount(
  * Não são descontadas do saldo real.
  */
 export function recurringMonthlyAmount(
-  item: RecurringExpense
+  item: RecurringExpense,
 ): number {
   if (!item.active) return 0;
 
@@ -170,12 +167,12 @@ export function metrics(
   settings: Settings,
   year: number,
   month: number,
-  recurring: RecurringExpense[] = []
+  recurring: RecurringExpense[] = [],
 ) {
   const monthTransactions = monthlyTransactions(
     transactions,
     year,
-    month
+    month,
   );
 
   // Renda efetivamente recebida
@@ -184,7 +181,7 @@ export function metrics(
     .reduce(
       (total, transaction) =>
         total + Number(transaction.amount || 0),
-      0
+      0,
     );
 
   // Renda prevista nas configurações
@@ -198,18 +195,16 @@ export function metrics(
     .reduce(
       (total, transaction) =>
         total + installmentAmount(transaction),
-      0
+      0,
     );
 
   // Investimentos efetivamente lançados
   const investments = monthTransactions
-    .filter(
-      (transaction) => transaction.type === "Investimento"
-    )
+    .filter((transaction) => transaction.type === "Investimento")
     .reduce(
       (total, transaction) =>
         total + Number(transaction.amount || 0),
-      0
+      0,
     );
 
   // Gastos no cartão referentes à fatura do mês
@@ -217,37 +212,33 @@ export function metrics(
     .filter(
       (transaction) =>
         transaction.type === "Saída" &&
-        transaction.paymentMethod === "Cartão de crédito"
+        transaction.paymentMethod === "Cartão de crédito",
     )
     .reduce(
       (total, transaction) =>
         total + installmentAmount(transaction),
-      0
+      0,
     );
 
   // Previsão de despesas recorrentes
   const periodEnd = new Date(year, month, 0, 23, 59, 59);
 
-  const recurringExpenses = recurring.reduce(
-    (total, item) => {
-      if (!item.active) return total;
+  const recurringExpenses = recurring.reduce((total, item) => {
+    if (!item.active) return total;
 
-      const nextDate = validDate(item.nextDate);
+    const nextDate = validDate(item.nextDate);
 
-      if (nextDate && nextDate > periodEnd) {
-        return total;
-      }
+    if (nextDate && nextDate > periodEnd) {
+      return total;
+    }
 
-      return total + recurringMonthlyAmount(item);
-    },
-    0
-  );
+    return total + recurringMonthlyAmount(item);
+  }, 0);
 
   // Limites dos cartões
   const totalLimit = cards.reduce(
-    (total, card) =>
-      total + Number(card.limit || 0),
-    0
+    (total, card) => total + Number(card.limit || 0),
+    0,
   );
 
   const usedLimit = cards.reduce(
@@ -256,7 +247,7 @@ export function metrics(
       (card.id
         ? cardCommittedAmount(transactions, card.id)
         : 0),
-    0
+    0,
   );
 
   // Saldo real: entradas menos despesas e investimentos.
@@ -285,7 +276,7 @@ export function goalProgress(goal: Goal): number {
 
   return Math.min(
     1,
-    Math.max(0, goal.currentAmount / goal.targetAmount)
+    Math.max(0, goal.currentAmount / goal.targetAmount),
   );
 }
 
@@ -300,32 +291,30 @@ export function goalProgress(goal: Goal): number {
  */
 export function estimateInvestment(
   investment: Investment,
-  cdiAnnualPct: number
+  cdiAnnualPct: number,
 ) {
   const annualRate =
     Number(investment.annualRatePct || 0) > 0
       ? Number(investment.annualRatePct) / 100
-      : (
-          Number(cdiAnnualPct || 0) *
-          Number(investment.cdiPct ?? 100)
-        ) / 100;
+      : (Number(cdiAnnualPct || 0) *
+          Number(investment.cdiPct ?? 100)) /
+        100;
 
   const months = Math.max(
     0,
-    Math.floor(Number(investment.termMonths ?? 12))
+    Math.floor(Number(investment.termMonths ?? 12)),
   );
 
-  const monthlyRate =
-    Math.pow(1 + annualRate, 1 / 12) - 1;
+  const monthlyRate = Math.pow(1 + annualRate, 1 / 12) - 1;
 
   let balance = Number(investment.initialAmount || 0);
 
   const monthlyContribution = Number(
-    investment.monthlyContribution || 0
+    investment.monthlyContribution || 0,
   );
 
   for (let month = 0; month < months; month++) {
-    balance = balance * (1 + monthlyRate);
+    balance *= 1 + monthlyRate;
     balance += monthlyContribution;
   }
 
@@ -338,4 +327,37 @@ export function estimateInvestment(
     estimatedYield: balance - contributed,
     gross: balance,
   };
+}
+
+/**
+ * Soma as despesas recorrentes ativas pagas com cartão,
+ * convertendo frequências semanal e anual para valor mensal.
+ */
+export function recurringCardAmount(
+  recurring: RecurringExpense[],
+): number {
+  return recurring.reduce((total, item) => {
+    if (
+      !item.active ||
+      item.paymentMethod !== "Cartão de crédito"
+    ) {
+      return total;
+    }
+
+    return total + recurringMonthlyAmount(item);
+  }, 0);
+}
+
+/**
+ * Previsão mensal: despesas recorrentes no crédito + orçamento variável.
+ * Não representa o limite bancário do cartão.
+ */
+export function projectedCardBudget(
+  recurring: RecurringExpense[],
+  settings: Settings,
+): number {
+  return (
+    recurringCardAmount(recurring) +
+    Number(settings.variableBudget ?? 500)
+  );
 }
