@@ -85,7 +85,7 @@ export interface RecurringExpense {
   type: "Fixa" | "Variável" | "Parcelada" | "Recorrente";
   frequency: "Mensal" | "Semanal" | "Anual";
   dueDay?: number;
-  account: string;
+  paymentMethod: PaymentMethod;
   nextDate: string;
   active: boolean;
   notes?: string;
