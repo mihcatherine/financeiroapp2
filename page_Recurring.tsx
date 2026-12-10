@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
+
 import type {
   PaymentMethod,
   RecurringExpense,
 } from "./domain_types";
+
 import { brl } from "./lib_format";
 
 type RecurringForm = {
@@ -20,9 +22,12 @@ type RecurringForm = {
 
 type Props = {
   items: RecurringExpense[];
-  onAdd: (item: Omit<RecurringExpense, "id">) => void;
-  onUpdate: (item: RecurringExpense) => void;
-  onDelete: (id: string) => void;
+  onAdd: (item: RecurringExpense) => Promise<void>;
+  onUpdate: (
+    id: string,
+    item: RecurringExpense,
+  ) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 };
 
 const paymentMethods: PaymentMethod[] = [
@@ -53,19 +58,26 @@ export default function Recurring({
   onUpdate,
   onDelete,
 }: Props) {
-  const [form, setForm] = useState<RecurringForm>(emptyForm);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] =
+    useState<RecurringForm>(emptyForm);
+
+  const [editingId, setEditingId] =
+    useState<string | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
 
   const orderedItems = [...items].sort((a, b) => {
-    if (a.active !== b.active) return a.active ? -1 : 1;
+    if (a.active !== b.active) {
+      return a.active ? -1 : 1;
+    }
+
     return a.name.localeCompare(b.name);
   });
 
   const updateField = <K extends keyof RecurringForm>(
     field: K,
-    value: RecurringForm[K]
+    value: RecurringForm[K],
   ) => {
     setForm((current) => ({
       ...current,
@@ -75,15 +87,18 @@ export default function Recurring({
 
   function startNew() {
     setEditingId(null);
+
     setForm({
       ...emptyForm,
       nextDate: new Date().toISOString().slice(0, 10),
     });
+
     setShowForm(true);
   }
 
   function startEdit(item: RecurringExpense) {
     setEditingId(item.id || null);
+
     setForm({
       name: item.name || "",
       amount: String(item.amount ?? ""),
@@ -91,26 +106,42 @@ export default function Recurring({
       type: item.type || "Fixa",
       frequency: item.frequency || "Mensal",
       paymentMethod: String(
-        item.paymentMethod ?? (item as any).account ?? "Pix"
+        item.paymentMethod ?? "Pix",
       ),
-      dueDay: item.dueDay ? String(item.dueDay) : "",
-      nextDate: item.nextDate || new Date().toISOString().slice(0, 10),
+      dueDay: item.dueDay
+        ? String(item.dueDay)
+        : "",
+      nextDate:
+        item.nextDate ||
+        new Date().toISOString().slice(0, 10),
       active: item.active ?? true,
       notes: item.notes || "",
     });
+
     setShowForm(true);
   }
 
   function cancelForm() {
-    setForm(emptyForm);
+    setForm({
+      ...emptyForm,
+      nextDate: new Date().toISOString().slice(0, 10),
+    });
+
     setEditingId(null);
     setShowForm(false);
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
 
-    const amount = Number(form.amount.replace(",", "."));
+    const normalizedAmount = form.amount
+      .trim()
+      .replace(/\./g, "")
+      .replace(",", ".");
+
+    const amount = Number(normalizedAmount);
 
     if (!form.name.trim()) {
       alert("Informe o nome da despesa.");
@@ -118,7 +149,7 @@ export default function Recurring({
     }
 
     if (!Number.isFinite(amount) || amount <= 0) {
-      alert("Informe um valor válido para a despesa.");
+      alert("Informe um valor válido.");
       return;
     }
 
@@ -137,14 +168,28 @@ export default function Recurring({
       return;
     }
 
-    const itemData = {
+    const dueDay = form.dueDay
+      ? Number(form.dueDay)
+      : undefined;
+
+    if (
+      dueDay !== undefined &&
+      (!Number.isInteger(dueDay) ||
+        dueDay < 1 ||
+        dueDay > 31)
+    ) {
+      alert("Informe um dia de vencimento entre 1 e 31.");
+      return;
+    }
+
+    const itemData: RecurringExpense = {
       name: form.name.trim(),
       amount,
       category: form.category.trim(),
       type: form.type,
       frequency: form.frequency,
-      paymentMethod: form.paymentMethod as PaymentMethod,
-      dueDay: form.dueDay ? Number(form.dueDay) : undefined,
+      paymentMethod: form.paymentMethod.trim(),
+      dueDay,
       nextDate: form.nextDate,
       active: form.active,
       notes: form.notes.trim() || undefined,
@@ -154,66 +199,113 @@ export default function Recurring({
 
     try {
       if (editingId) {
-        onUpdate({
+        await onUpdate(editingId, {
           ...itemData,
           id: editingId,
         });
       } else {
-        onAdd(itemData);
+        await onAdd(itemData);
       }
 
       cancelForm();
+    } catch (error) {
+      console.error(
+        "Erro ao salvar despesa recorrente:",
+        error,
+      );
+
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar a despesa.",
+      );
     } finally {
       setSaving(false);
     }
   }
 
-  function handleDelete(item: RecurringExpense) {
+  async function handleDelete(
+    item: RecurringExpense,
+  ) {
     if (!item.id) return;
 
     const confirmed = window.confirm(
-      `Deseja excluir a despesa recorrente "${item.name}"?`
+      `Deseja excluir a despesa recorrente "${item.name}"?`,
     );
 
-    if (confirmed) {
-      onDelete(item.id);
+    if (!confirmed) return;
+
+    try {
+      await onDelete(item.id);
+
+      if (editingId === item.id) {
+        cancelForm();
+      }
+    } catch (error) {
+      console.error(
+        "Erro ao excluir despesa recorrente:",
+        error,
+      );
+
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível excluir a despesa.",
+      );
     }
   }
 
-  const monthlyAmount = (item: RecurringExpense) => {
+  const monthlyAmount = (
+    item: RecurringExpense,
+  ): number => {
     const amount = Number(item.amount || 0);
 
-    if (item.frequency === "Semanal") return amount * 4.33;
-    if (item.frequency === "Anual") return amount / 12;
+    if (item.frequency === "Semanal") {
+      return (amount * 52) / 12;
+    }
+
+    if (item.frequency === "Anual") {
+      return amount / 12;
+    }
 
     return amount;
   };
 
   const monthlyTotal = items
     .filter((item) => item.active)
-    .reduce((total, item) => total + monthlyAmount(item), 0);
+    .reduce(
+      (total, item) => total + monthlyAmount(item),
+      0,
+    );
 
   const monthlyCardTotal = items
     .filter(
       (item) =>
         item.active &&
-        item.paymentMethod === "Cartão de crédito"
+        item.paymentMethod === "Cartão de crédito",
     )
-    .reduce((total, item) => total + monthlyAmount(item), 0);
+    .reduce(
+      (total, item) => total + monthlyAmount(item),
+      0,
+    );
 
   return (
     <div className="page-container recurring-page">
       <header className="page-header">
         <div>
-          <span className="dashboard-eyebrow">PLANEJAMENTO FINANCEIRO</span>
+          <span className="dashboard-eyebrow">
+            PLANEJAMENTO FINANCEIRO
+          </span>
+
           <h1>Despesas recorrentes</h1>
+
           <p>
-            Organize suas contas fixas, cobranças frequentes e despesas
-            parceladas.
+            Organize suas contas fixas, cobranças
+            frequentes e despesas parceladas.
           </p>
         </div>
 
-        <button type="button" onClick={startNew}>
+        <button ton" onClick={startNew}>
           + Nova despesa
         </button>
       </header>
@@ -239,20 +331,33 @@ export default function Recurring({
         <section className="panel recurring-form-panel">
           <div className="dashboard-panel-heading">
             <div>
-              <h2>{editingId ? "Editar despesa" : "Nova despesa"}</h2>
-              <p>Preencha os dados da cobrança recorrente.</p>
+              <h2>
+                {editingId
+                  ? "Editar despesa"
+                  : "Nova despesa"}
+              </h2>
+
+              <p>
+                Preencha os dados da cobrança recorrente.
+              </p>
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="recurring-form">
+          <form
+            onSubmit={handleSubmit}
+            className="recurring-form"
+          >
             <div className="form-grid">
               <label>
                 <span>Nome da despesa</span>
+
                 <input
-                  type="text"
                   value={form.name}
                   onChange={(event) =>
-                    updateField("name", event.target.value)
+                    updateField(
+                      "name",
+                      event.target.value,
+                    )
                   }
                   placeholder="Ex.: academia, internet, streaming"
                   required
@@ -261,12 +366,15 @@ export default function Recurring({
 
               <label>
                 <span>Valor</span>
+
                 <input
-                  type="text"
                   inputMode="decimal"
                   value={form.amount}
                   onChange={(event) =>
-                    updateField("amount", event.target.value)
+                    updateField(
+                      "amount",
+                      event.target.value,
+                    )
                   }
                   placeholder="0,00"
                   required
@@ -275,11 +383,14 @@ export default function Recurring({
 
               <label>
                 <span>Categoria</span>
+
                 <input
-                  type="text"
                   value={form.category}
                   onChange={(event) =>
-                    updateField("category", event.target.value)
+                    updateField(
+                      "category",
+                      event.target.value,
+                    )
                   }
                   placeholder="Ex.: moradia, saúde, lazer"
                   required
@@ -288,30 +399,40 @@ export default function Recurring({
 
               <label>
                 <span>Tipo de despesa</span>
+
                 <select
                   value={form.type}
                   onChange={(event) =>
                     updateField(
                       "type",
-                      event.target.value as RecurringExpense["type"]
+                      event.target
+                        .value as RecurringExpense["type"],
                     )
                   }
                 >
                   <option value="Fixa">Fixa</option>
-                  <option value="Variável">Variável</option>
-                  <option value="Parcelada">Parcelada</option>
-                  <option value="Recorrente">Recorrente</option>
+                  <option value="Variável">
+                    Variável
+                  </option>
+                  <option value="Parcelada">
+                    Parcelada
+                  </option>
+                  <option value="Recorrente">
+                    Recorrente
+                  </option>
                 </select>
               </label>
 
               <label>
                 <span>Frequência</span>
+
                 <select
                   value={form.frequency}
                   onChange={(event) =>
                     updateField(
                       "frequency",
-                      event.target.value as RecurringExpense["frequency"]
+                      event.target
+                        .value as RecurringExpense["frequency"],
                     )
                   }
                 >
@@ -323,41 +444,56 @@ export default function Recurring({
 
               <label>
                 <span>Forma de pagamento</span>
+
                 <select
                   value={form.paymentMethod}
                   onChange={(event) =>
-                    updateField("paymentMethod", event.target.value)
+                    updateField(
+                      "paymentMethod",
+                      event.target.value,
+                    )
                   }
                   required
                 >
                   {!paymentMethods.includes(
-                    form.paymentMethod as PaymentMethod
-                  ) && form.paymentMethod && (
-                    <option value={form.paymentMethod}>
-                      Revisar forma antiga: {form.paymentMethod}
-                    </option>
-                  )}
+                    form.paymentMethod as PaymentMethod,
+                  ) &&
+                    form.paymentMethod && (
+                      <option value={form.paymentMethod}>
+                        Revisar forma antiga:{" "}
+                        {form.paymentMethod}
+                      </option>
+                    )}
 
                   {paymentMethods.map((method) => (
-                    <option key={method} value={method}>
+                    <option
+                      key={method}
+                      value={method}
+                    >
                       {method}
                     </option>
                   ))}
                 </select>
+
                 <small>
-                  Despesas pagas no cartão entram na previsão da fatura.
+                  Despesas pagas no cartão entram na
+                  previsão da fatura.
                 </small>
               </label>
 
               <label>
                 <span>Dia do vencimento</span>
+
                 <input
                   type="number"
                   min="1"
                   max="31"
                   value={form.dueDay}
                   onChange={(event) =>
-                    updateField("dueDay", event.target.value)
+                    updateField(
+                      "dueDay",
+                      event.target.value,
+                    )
                   }
                   placeholder="Ex.: 10"
                 />
@@ -365,11 +501,15 @@ export default function Recurring({
 
               <label>
                 <span>Próxima data de cobrança</span>
+
                 <input
                   type="date"
                   value={form.nextDate}
                   onChange={(event) =>
-                    updateField("nextDate", event.target.value)
+                    updateField(
+                      "nextDate",
+                      event.target.value,
+                    )
                   }
                   required
                 />
@@ -378,10 +518,14 @@ export default function Recurring({
 
             <label className="recurring-notes">
               <span>Observações</span>
+
               <textarea
                 value={form.notes}
                 onChange={(event) =>
-                  updateField("notes", event.target.value)
+                  updateField(
+                    "notes",
+                    event.target.value,
+                  )
                 }
                 placeholder="Informações adicionais (opcional)"
                 rows={3}
@@ -393,9 +537,13 @@ export default function Recurring({
                 type="checkbox"
                 checked={form.active}
                 onChange={(event) =>
-                  updateField("active", event.target.checked)
+                  updateField(
+                    "active",
+                    event.target.checked,
+                  )
                 }
               />
+
               <span>Despesa ativa</span>
             </label>
 
@@ -431,63 +579,77 @@ export default function Recurring({
 
         {orderedItems.length === 0 ? (
           <div className="dashboard-empty">
-            <span>Nenhuma despesa recorrente cadastrada.</span>
-            <p>Adicione uma despesa para começar seu planejamento.</p>
+            <span>
+              Nenhuma despesa recorrente cadastrada.
+            </span>
+
+            <p>
+              Adicione uma despesa para começar seu
+              planejamento.
+            </p>
           </div>
         ) : (
           <div className="recurring-list">
-            {orderedItems.map((item) => {
-              const oldPaymentMethod = String(
-                item.paymentMethod ?? (item as any).account ?? ""
-              );
-
-              return (
-                <article className="recurring-item" key={item.id || item.name}>
-                  <div className="recurring-item-main">
-                    <div>
-                      <strong>{item.name}</strong>
-                      <span>{item.category}</span>
-                    </div>
-
-                    <strong>{brl(item.amount)}</strong>
+            {orderedItems.map((item) => (
+              <article
+                className="recurring-item"
+                key={item.id || item.name}
+              >
+                <div className="recurring-item-main">
+                  <div>
+                    <strong>{item.name}</strong>
+                    <span>{item.category}</span>
                   </div>
 
-                  <div className="recurring-item-details">
-                    <span>{item.type}</span>
-                    <span>{item.frequency}</span>
-                    <span>
-                      Pagamento: {oldPaymentMethod || "Não informado"}
-                    </span>
-                    {item.dueDay && <span>Vencimento: dia {item.dueDay}</span>}
-                    <span>
-                      {item.active ? "Ativa" : "Inativa"}
-                    </span>
-                  </div>
+                  <strong>{brl(item.amount)}</strong>
+                </div>
 
-                  {item.notes && (
-                    <p className="recurring-item-notes">{item.notes}</p>
+                <div className="recurring-item-details">
+                  <span>{item.type}</span>
+                  <span>{item.frequency}</span>
+
+                  <span>
+                    Pagamento:{" "}
+                    {item.paymentMethod ||
+                      "Não informado"}
+                  </span>
+
+                  {item.dueDay && (
+                    <span>
+                      Vencimento: dia {item.dueDay}
+                    </span>
                   )}
 
-                  <div className="recurring-item-actions">
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => startEdit(item)}
-                    >
-                      Editar
-                    </button>
+                  <span>
+                    {item.active ? "Ativa" : "Inativa"}
+                  </span>
+                </div>
 
-                    <button
-                      type="button"
-                      className="danger-button"
-                      onClick={() => handleDelete(item)}
-                    >
-                      Excluir
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                {item.notes && (
+                  <p className="recurring-item-notes">
+                    {item.notes}
+                  </p>
+                )}
+
+                <div className="recurring-item-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => startEdit(item)}
+                  >
+                    Editar
+                  </button>
+
+                  <button
+                    type="button"
+                    className="danger-button"
+                    onClick={() => handleDelete(item)}
+                  >
+                    Excluir
+                  </button>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>
