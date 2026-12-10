@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { RecurringExpense } from "./domain_types";
+import type { PaymentMethod, RecurringExpense } from "./domain_types";
 import { brl } from "./lib_format";
 
 type Props = {
@@ -10,13 +10,22 @@ type Props = {
   onDelete: (id: string) => Promise<void>;
 };
 
+const paymentMethods: PaymentMethod[] = [
+  "Cartão de crédito",
+  "Débito",
+  "Pix",
+  "Boleto",
+  "Dinheiro",
+  "Transferência",
+];
+
 const emptyForm: Partial<RecurringExpense> = {
   name: "",
   amount: 0,
   category: "Contas",
   type: "Fixa",
   frequency: "Mensal",
-  account: "",
+  paymentMethod: "Pix",
   nextDate: "",
   active: true,
 };
@@ -61,8 +70,8 @@ export default function Recurring({
       return;
     }
 
-    if (!form.account?.trim()) {
-      setError("Informe a conta vinculada.");
+    if (!form.paymentMethod) {
+      setError("Selecione a forma de pagamento.");
       return;
     }
 
@@ -82,7 +91,7 @@ export default function Recurring({
         category: form.category?.trim() || "Contas",
         type: form.type || "Fixa",
         frequency: form.frequency || "Mensal",
-        account: form.account.trim(),
+        paymentMethod: form.paymentMethod,
         nextDate: form.nextDate,
         active: form.active ?? true,
       };
@@ -145,7 +154,7 @@ export default function Recurring({
               <th>Despesa</th>
               <th>Valor</th>
               <th>Categoria</th>
-              <th>Conta</th>
+              <th>Forma de pagamento</th>
               <th>Frequência</th>
               <th>Vencimento</th>
               <th>Ações</th>
@@ -158,11 +167,12 @@ export default function Recurring({
                 <td>{item.name}</td>
                 <td>{brl(item.amount)}</td>
                 <td>{item.category}</td>
-                <td>{item.account}</td>
+                <td>{item.paymentMethod || "Não informada"}</td>
                 <td>{item.frequency}</td>
                 <td>
                   {item.nextDate
-                    ? new Date(item.nextDate).toLocaleDateString("pt-BR")
+                    ? new Date(`${item.nextDate.slice(0, 10)}T12:00:00`)
+                        .toLocaleDateString("pt-BR")
                     : "—"}
                 </td>
                 <td>
@@ -189,9 +199,7 @@ export default function Recurring({
 
             {items.length === 0 && (
               <tr>
-                <td colSpan={7}>
-                  Nenhuma despesa cadastrada.
-                </td>
+                <td colSpan={7}>Nenhuma despesa cadastrada.</td>
               </tr>
             )}
           </tbody>
@@ -207,6 +215,7 @@ export default function Recurring({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
+                aria-label="Fechar"
               >
                 ×
               </button>
@@ -252,15 +261,23 @@ export default function Recurring({
               </label>
 
               <label>
-                Conta vinculada
-                <input
+                Forma de pagamento
+                <select
                   required
-                  value={form.account ?? ""}
-                  placeholder="Ex.: Nubank"
+                  value={form.paymentMethod ?? "Pix"}
                   onChange={(e) =>
-                    setForm({ ...form, account: e.target.value })
+                    setForm({
+                      ...form,
+                      paymentMethod: e.target.value as PaymentMethod,
+                    })
                   }
-                />
+                >
+                  {paymentMethods.map((method) => (
+                    <option key={method} value={method}>
+                      {method}
+                    </option>
+                  ))}
+                </select>
               </label>
 
               <label>
