@@ -1,55 +1,24 @@
-import { useState, type FormEvent } from "react";
-
-import type {
-  PaymentMethod,
-  RecurringExpense,
-} from "./domain_types";
-
+import { useState } from "react";
+import type { FormEvent } from "react";
+import type { RecurringExpense } from "./domain_types";
 import { brl } from "./lib_format";
-
-type RecurringForm = {
-  name: string;
-  amount: string;
-  category: string;
-  type: RecurringExpense["type"];
-  frequency: RecurringExpense["frequency"];
-  paymentMethod: string;
-  dueDay: string;
-  nextDate: string;
-  active: boolean;
-  notes: string;
-};
 
 type Props = {
   items: RecurringExpense[];
   onAdd: (item: RecurringExpense) => Promise<void>;
-  onUpdate: (
-    id: string,
-    item: RecurringExpense,
-  ) => Promise<void>;
+  onUpdate: (id: string, item: RecurringExpense) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 };
 
-const paymentMethods: PaymentMethod[] = [
-  "Cartão de crédito",
-  "Débito",
-  "Pix",
-  "Boleto",
-  "Dinheiro",
-  "Transferência",
-];
-
-const emptyForm: RecurringForm = {
+const emptyForm: Partial<RecurringExpense> = {
   name: "",
-  amount: "",
-  category: "",
+  amount: 0,
+  category: "Contas",
   type: "Fixa",
   frequency: "Mensal",
-  paymentMethod: "Pix",
-  dueDay: "",
-  nextDate: new Date().toISOString().slice(0, 10),
+  account: "",
+  nextDate: "",
   active: true,
-  notes: "",
 };
 
 export default function Recurring({
@@ -58,382 +27,269 @@ export default function Recurring({
   onUpdate,
   onDelete,
 }: Props) {
-  const [form, setForm] =
-    useState<RecurringForm>(emptyForm);
-
-  const [editingId, setEditingId] =
-    useState<string | null>(null);
-
+  const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<Partial<RecurringExpense>>(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState("");
 
-  const orderedItems = [...items].sort((a, b) => {
-    if (a.active !== b.active) {
-      return a.active ? -1 : 1;
-    }
-
-    return a.name.localeCompare(b.name);
-  });
-
-  const updateField = <K extends keyof RecurringForm>(
-    field: K,
-    value: RecurringForm[K],
-  ) => {
-    setForm((current) => ({
-      ...current,
-      [field]: value,
-    }));
-  };
-
-  function startNew() {
+  function openNewForm() {
     setEditingId(null);
-
-    setForm({
-      ...emptyForm,
-      nextDate: new Date().toISOString().slice(0, 10),
-    });
-
-    setShowForm(true);
+    setForm({ ...emptyForm });
+    setError("");
+    setOpen(true);
   }
 
-  function startEdit(item: RecurringExpense) {
+  function openEditForm(item: RecurringExpense) {
     setEditingId(item.id || null);
-
-    setForm({
-      name: item.name || "",
-      amount: String(item.amount ?? ""),
-      category: item.category || "",
-      type: item.type || "Fixa",
-      frequency: item.frequency || "Mensal",
-      paymentMethod: String(
-        item.paymentMethod ?? "Pix",
-      ),
-      dueDay: item.dueDay
-        ? String(item.dueDay)
-        : "",
-      nextDate:
-        item.nextDate ||
-        new Date().toISOString().slice(0, 10),
-      active: item.active ?? true,
-      notes: item.notes || "",
-    });
-
-    setShowForm(true);
+    setForm({ ...item });
+    setError("");
+    setOpen(true);
   }
 
-  function cancelForm() {
-    setForm({
-      ...emptyForm,
-      nextDate: new Date().toISOString().slice(0, 10),
-    });
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
 
-    setEditingId(null);
-    setShowForm(false);
-  }
-
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault();
-
-    const normalizedAmount = form.amount
-      .trim()
-      .replace(/\./g, "")
-      .replace(",", ".");
-
-    const amount = Number(normalizedAmount);
-
-    if (!form.name.trim()) {
-      alert("Informe o nome da despesa.");
+    if (!form.name?.trim()) {
+      setError("Informe o nome da despesa.");
       return;
     }
 
-    if (!Number.isFinite(amount) || amount <= 0) {
-      alert("Informe um valor válido.");
+    if (!form.amount || form.amount <= 0) {
+      setError("Informe um valor maior que zero.");
       return;
     }
 
-    if (!form.category.trim()) {
-      alert("Informe a categoria da despesa.");
-      return;
-    }
-
-    if (!form.paymentMethod.trim()) {
-      alert("Selecione a forma de pagamento.");
+    if (!form.account?.trim()) {
+      setError("Informe a conta vinculada.");
       return;
     }
 
     if (!form.nextDate) {
-      alert("Informe a próxima data de cobrança.");
+      setError("Informe a data do próximo vencimento.");
       return;
     }
-
-    const dueDay = form.dueDay
-      ? Number(form.dueDay)
-      : undefined;
-
-    if (
-      dueDay !== undefined &&
-      (!Number.isInteger(dueDay) ||
-        dueDay < 1 ||
-        dueDay > 31)
-    ) {
-      alert("Informe um dia de vencimento entre 1 e 31.");
-      return;
-    }
-
-    const itemData: RecurringExpense = {
-      name: form.name.trim(),
-      amount,
-      category: form.category.trim(),
-      type: form.type,
-      frequency: form.frequency,
-      paymentMethod: form.paymentMethod.trim(),
-      dueDay,
-      nextDate: form.nextDate,
-      active: form.active,
-      notes: form.notes.trim() || undefined,
-    };
 
     setSaving(true);
 
     try {
+      const payload: RecurringExpense = {
+        ...form,
+        id: editingId || undefined,
+        name: form.name.trim(),
+        amount: Number(form.amount),
+        category: form.category?.trim() || "Contas",
+        type: form.type || "Fixa",
+        frequency: form.frequency || "Mensal",
+        account: form.account.trim(),
+        nextDate: form.nextDate,
+        active: form.active ?? true,
+      };
+
       if (editingId) {
-        await onUpdate(editingId, {
-          ...itemData,
-          id: editingId,
-        });
+        await onUpdate(editingId, payload);
       } else {
-        await onAdd(itemData);
+        await onAdd(payload);
       }
 
-      cancelForm();
-    } catch (error) {
-      console.error(
-        "Erro ao salvar despesa recorrente:",
-        error,
-      );
-
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível salvar a despesa.",
+      setOpen(false);
+      setEditingId(null);
+      setForm({ ...emptyForm });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível salvar a despesa."
       );
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleDelete(
-    item: RecurringExpense,
-  ) {
+  async function handleDelete(item: RecurringExpense) {
     if (!item.id) return;
 
-    const confirmed = window.confirm(
-      `Deseja excluir a despesa recorrente "${item.name}"?`,
-    );
-
-    if (!confirmed) return;
+    if (!window.confirm(`Deseja excluir a despesa "${item.name}"?`)) {
+      return;
+    }
 
     try {
       await onDelete(item.id);
-
-      if (editingId === item.id) {
-        cancelForm();
-      }
-    } catch (error) {
-      console.error(
-        "Erro ao excluir despesa recorrente:",
-        error,
-      );
-
+    } catch (err) {
       alert(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível excluir a despesa.",
+        err instanceof Error
+          ? err.message
+          : "Não foi possível excluir a despesa."
       );
     }
   }
 
-  const monthlyAmount = (
-    item: RecurringExpense,
-  ): number => {
-    const amount = Number(item.amount || 0);
-
-    if (item.frequency === "Semanal") {
-      return (amount * 52) / 12;
-    }
-
-    if (item.frequency === "Anual") {
-      return amount / 12;
-    }
-
-    return amount;
-  };
-
-  const monthlyTotal = items
-    .filter((item) => item.active)
-    .reduce(
-      (total, item) => total + monthlyAmount(item),
-      0,
-    );
-
-  const monthlyCardTotal = items
-    .filter(
-      (item) =>
-        item.active &&
-        item.paymentMethod === "Cartão de crédito",
-    )
-    .reduce(
-      (total, item) => total + monthlyAmount(item),
-      0,
-    );
-
   return (
-    <div className="page-container recurring-page">
-      <header className="page-header">
+    <div>
+      <header className="page-head">
         <div>
-          <span className="dashboard-eyebrow">
-            PLANEJAMENTO FINANCEIRO
-          </span>
-
-          <h1>Despesas recorrentes</h1>
-
-          <p>
-            Organize suas contas fixas, cobranças
-            frequentes e despesas parceladas.
-          </p>
+          <h1>Despesas fixas</h1>
+          <p>Gerencie seus compromissos e pagamentos recorrentes.</p>
         </div>
 
-        <button ton" onClick={startNew}>
+        <button className="primary" onClick={openNewForm}>
           + Nova despesa
         </button>
       </header>
 
-      <section className="kpi-grid">
-        <div className="panel">
-          <span>Total mensal previsto</span>
-          <strong>{brl(monthlyTotal)}</strong>
-        </div>
+      <section className="panel table-panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Despesa</th>
+              <th>Valor</th>
+              <th>Categoria</th>
+              <th>Conta</th>
+              <th>Frequência</th>
+              <th>Vencimento</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
 
-        <div className="panel">
-          <span>Recorrentes no cartão</span>
-          <strong>{brl(monthlyCardTotal)}</strong>
-        </div>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id}>
+                <td>{item.name}</td>
+                <td>{brl(item.amount)}</td>
+                <td>{item.category}</td>
+                <td>{item.account}</td>
+                <td>{item.frequency}</td>
+                <td>
+                  {item.nextDate
+                    ? new Date(item.nextDate).toLocaleDateString("pt-BR")
+                    : "—"}
+                </td>
+                <td>
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => openEditForm(item)}
+                    >
+                      Editar
+                    </button>
 
-        <div className="panel">
-          <span>Despesas cadastradas</span>
-          <strong>{items.length}</strong>
-        </div>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => handleDelete(item)}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+
+            {items.length === 0 && (
+              <tr>
+                <td colSpan={7}>
+                  Nenhuma despesa cadastrada.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </section>
 
-      {showForm && (
-        <section className="panel recurring-form-panel">
-          <div className="dashboard-panel-heading">
-            <div>
-              <h2>
-                {editingId
-                  ? "Editar despesa"
-                  : "Nova despesa"}
-              </h2>
+      {open && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <div className="modal-head">
+              <h2>{editingId ? "Editar despesa" : "Nova despesa"}</h2>
 
-              <p>
-                Preencha os dados da cobrança recorrente.
-              </p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+              >
+                ×
+              </button>
             </div>
-          </div>
 
-          <form
-            onSubmit={handleSubmit}
-            className="recurring-form"
-          >
-            <div className="form-grid">
+            <form onSubmit={handleSubmit} className="form-grid">
               <label>
-                <span>Nome da despesa</span>
-
+                Nome da despesa
                 <input
-                  value={form.name}
-                  onChange={(event) =>
-                    updateField(
-                      "name",
-                      event.target.value,
-                    )
-                  }
-                  placeholder="Ex.: academia, internet, streaming"
                   required
+                  value={form.name ?? ""}
+                  onChange={(e) =>
+                    setForm({ ...form, name: e.target.value })
+                  }
                 />
               </label>
 
               <label>
-                <span>Valor</span>
-
+                Valor
                 <input
-                  inputMode="decimal"
-                  value={form.amount}
-                  onChange={(event) =>
-                    updateField(
-                      "amount",
-                      event.target.value,
-                    )
-                  }
-                  placeholder="0,00"
                   required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={form.amount ?? ""}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      amount: Number(e.target.value),
+                    })
+                  }
                 />
               </label>
 
               <label>
-                <span>Categoria</span>
-
+                Categoria
                 <input
-                  value={form.category}
-                  onChange={(event) =>
-                    updateField(
-                      "category",
-                      event.target.value,
-                    )
+                  value={form.category ?? ""}
+                  onChange={(e) =>
+                    setForm({ ...form, category: e.target.value })
                   }
-                  placeholder="Ex.: moradia, saúde, lazer"
-                  required
                 />
               </label>
 
               <label>
-                <span>Tipo de despesa</span>
+                Conta vinculada
+                <input
+                  required
+                  value={form.account ?? ""}
+                  placeholder="Ex.: Nubank"
+                  onChange={(e) =>
+                    setForm({ ...form, account: e.target.value })
+                  }
+                />
+              </label>
 
+              <label>
+                Tipo
                 <select
-                  value={form.type}
-                  onChange={(event) =>
-                    updateField(
-                      "type",
-                      event.target
-                        .value as RecurringExpense["type"],
-                    )
+                  value={form.type ?? "Fixa"}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      type: e.target.value as RecurringExpense["type"],
+                    })
                   }
                 >
                   <option value="Fixa">Fixa</option>
-                  <option value="Variável">
-                    Variável
-                  </option>
-                  <option value="Parcelada">
-                    Parcelada
-                  </option>
-                  <option value="Recorrente">
-                    Recorrente
-                  </option>
+                  <option value="Variável">Variável</option>
+                  <option value="Parcelada">Parcelada</option>
+                  <option value="Recorrente">Recorrente</option>
                 </select>
               </label>
 
               <label>
-                <span>Frequência</span>
-
+                Frequência
                 <select
-                  value={form.frequency}
-                  onChange={(event) =>
-                    updateField(
-                      "frequency",
-                      event.target
-                        .value as RecurringExpense["frequency"],
-                    )
+                  value={form.frequency ?? "Mensal"}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      frequency: e.target.value as RecurringExpense["frequency"],
+                    })
                   }
                 >
                   <option value="Mensal">Mensal</option>
@@ -443,216 +299,61 @@ export default function Recurring({
               </label>
 
               <label>
-                <span>Forma de pagamento</span>
-
-                <select
-                  value={form.paymentMethod}
-                  onChange={(event) =>
-                    updateField(
-                      "paymentMethod",
-                      event.target.value,
-                    )
-                  }
+                Próximo vencimento
+                <input
                   required
-                >
-                  {!paymentMethods.includes(
-                    form.paymentMethod as PaymentMethod,
-                  ) &&
-                    form.paymentMethod && (
-                      <option value={form.paymentMethod}>
-                        Revisar forma antiga:{" "}
-                        {form.paymentMethod}
-                      </option>
-                    )}
-
-                  {paymentMethods.map((method) => (
-                    <option
-                      key={method}
-                      value={method}
-                    >
-                      {method}
-                    </option>
-                  ))}
-                </select>
-
-                <small>
-                  Despesas pagas no cartão entram na
-                  previsão da fatura.
-                </small>
-              </label>
-
-              <label>
-                <span>Dia do vencimento</span>
-
-                <input
-                  type="number"
-                  min="1"
-                  max="31"
-                  value={form.dueDay}
-                  onChange={(event) =>
-                    updateField(
-                      "dueDay",
-                      event.target.value,
-                    )
-                  }
-                  placeholder="Ex.: 10"
-                />
-              </label>
-
-              <label>
-                <span>Próxima data de cobrança</span>
-
-                <input
                   type="date"
-                  value={form.nextDate}
-                  onChange={(event) =>
-                    updateField(
-                      "nextDate",
-                      event.target.value,
-                    )
+                  value={form.nextDate?.slice(0, 10) ?? ""}
+                  onChange={(e) =>
+                    setForm({ ...form, nextDate: e.target.value })
                   }
-                  required
                 />
               </label>
-            </div>
 
-            <label className="recurring-notes">
-              <span>Observações</span>
+              <label>
+                Situação
+                <select
+                  value={form.active === false ? "false" : "true"}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      active: e.target.value === "true",
+                    })
+                  }
+                >
+                  <option value="true">Ativa</option>
+                  <option value="false">Inativa</option>
+                </select>
+              </label>
 
-              <textarea
-                value={form.notes}
-                onChange={(event) =>
-                  updateField(
-                    "notes",
-                    event.target.value,
-                  )
-                }
-                placeholder="Informações adicionais (opcional)"
-                rows={3}
-              />
-            </label>
+              {error && (
+                <p className="span2" role="alert" style={{ color: "#c0392b" }}>
+                  {error}
+                </p>
+              )}
 
-            <label className="recurring-active">
-              <input
-                type="checkbox"
-                checked={form.active}
-                onChange={(event) =>
-                  updateField(
-                    "active",
-                    event.target.checked,
-                  )
-                }
-              />
+              <div className="modal-actions span2">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={saving}
+                  onClick={() => setOpen(false)}
+                >
+                  Cancelar
+                </button>
 
-              <span>Despesa ativa</span>
-            </label>
-
-            <div className="form-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={cancelForm}
-                disabled={saving}
-              >
-                Cancelar
-              </button>
-
-              <button type="submit" disabled={saving}>
-                {saving
-                  ? "Salvando..."
-                  : editingId
-                    ? "Salvar alterações"
-                    : "Salvar despesa"}
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
-
-      <section className="panel recurring-list-panel">
-        <div className="dashboard-panel-heading">
-          <div>
-            <h2>Despesas cadastradas</h2>
-            <p>Consulte e gerencie suas cobranças.</p>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={saving}
+                >
+                  {saving ? "Salvando..." : "Salvar"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
-
-        {orderedItems.length === 0 ? (
-          <div className="dashboard-empty">
-            <span>
-              Nenhuma despesa recorrente cadastrada.
-            </span>
-
-            <p>
-              Adicione uma despesa para começar seu
-              planejamento.
-            </p>
-          </div>
-        ) : (
-          <div className="recurring-list">
-            {orderedItems.map((item) => (
-              <article
-                className="recurring-item"
-                key={item.id || item.name}
-              >
-                <div className="recurring-item-main">
-                  <div>
-                    <strong>{item.name}</strong>
-                    <span>{item.category}</span>
-                  </div>
-
-                  <strong>{brl(item.amount)}</strong>
-                </div>
-
-                <div className="recurring-item-details">
-                  <span>{item.type}</span>
-                  <span>{item.frequency}</span>
-
-                  <span>
-                    Pagamento:{" "}
-                    {item.paymentMethod ||
-                      "Não informado"}
-                  </span>
-
-                  {item.dueDay && (
-                    <span>
-                      Vencimento: dia {item.dueDay}
-                    </span>
-                  )}
-
-                  <span>
-                    {item.active ? "Ativa" : "Inativa"}
-                  </span>
-                </div>
-
-                {item.notes && (
-                  <p className="recurring-item-notes">
-                    {item.notes}
-                  </p>
-                )}
-
-                <div className="recurring-item-actions">
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => startEdit(item)}
-                  >
-                    Editar
-                  </button>
-
-                  <button
-                    type="button"
-                    className="danger-button"
-                    onClick={() => handleDelete(item)}
-                  >
-                    Excluir
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      )}
     </div>
   );
 }
