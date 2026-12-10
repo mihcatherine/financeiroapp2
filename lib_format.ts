@@ -20,7 +20,9 @@ export function daysInMonth(year: number, month: number) {
  * Arredonda um valor monetário para duas casas decimais.
  */
 export function roundMoney(value: number): number {
-  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+  return Math.round(
+    (Number(value || 0) + Number.EPSILON) * 100
+  ) / 100;
 }
 
 /**
@@ -69,6 +71,7 @@ export function estimateNetSalary(s: {
 }) {
   const gross = Math.max(0, Number(s.salaryGross || 0));
   const inssPercentage = Math.max(0, Number(s.inssPct || 0));
+
   const otherDiscounts = Math.max(
     0,
     Number(s.payrollOtherDiscounts || 0)
@@ -84,13 +87,16 @@ export function estimateNetSalary(s: {
 
 /**
  * Calcula o adiantamento salarial previsto.
+ *
  * O percentual é aplicado sobre o salário bruto.
+ * Este é o pagamento do dia 20.
  */
 export function firstPayment(s: {
   salaryGross: number;
   firstPaymentPct: number;
 }) {
   const gross = Math.max(0, Number(s.salaryGross || 0));
+
   const percentage = Math.max(
     0,
     Number(s.firstPaymentPct || 0)
@@ -100,9 +106,9 @@ export function firstPayment(s: {
 }
 
 /**
- * Calcula a segunda parcela salarial prevista.
+ * Calcula o pagamento restante do salário líquido.
  *
- * Corresponde ao salário líquido menos o adiantamento.
+ * Este é o pagamento do dia 5.
  */
 export function secondPayment(s: {
   salaryGross: number;
@@ -114,4 +120,23 @@ export function secondPayment(s: {
   const advance = firstPayment(s);
 
   return Math.max(0, roundMoney(net - advance));
+}
+
+/**
+ * Nomes explícitos para utilização nos novos componentes.
+ */
+export function day20Advance(s: {
+  salaryGross: number;
+  firstPaymentPct: number;
+}) {
+  return firstPayment(s);
+}
+
+export function day5SalaryBalance(s: {
+  salaryGross: number;
+  inssPct: number;
+  payrollOtherDiscounts: number;
+  firstPaymentPct: number;
+}) {
+  return secondPayment(s);
 }
